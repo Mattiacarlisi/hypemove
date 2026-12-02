@@ -559,6 +559,8 @@ let state = {
   purchases: null, purchasesLoading: false, purchasesError: null, purchasesErrorTimeout: false,
   // A/B paywall dello sprint 23, gruppo A contro gruppo B, letto dal vivo (kpi_paywall_arms).
   paywallArms: null, paywallArmsLoading: false, paywallArmsError: null, paywallArmsErrorTimeout: false,
+  // Funnel del primo giorno (kpi_first_day_path): una lista, una serie per versione della copia ricevuta.
+  fdp: null, fdpLoading: false, fdpError: null, fdpName: 'B',
   stepUsersData: null, stepUsersLoading: false, stepUsersError: null,
   premiumBucketModal: null, // bucket key (paying|trialing|at_risk|canceling) quando aperto → lista utenti
   funnelStepUsersModal: null, // { stepIdx, label, sprintNome, inizio, fine } quando aperto → chi è nello step del funnel
@@ -2545,6 +2547,7 @@ function sidebar() {
         ${nav('sprint',      'Sprint')}
         ${nav('premium',     'Premium')}
         ${nav('ab23',        'A/B test 23')}
+        ${nav('primo-giorno', 'Primo giorno')}
         ${nav('ai-coach',    'AI Coach')}
         ${nav('behavior',    'Comportamento')}
         <div class="nav-section" style="margin-top:8px">Marketing</div>
@@ -2585,6 +2588,7 @@ function page() {
     case 'sprint':      return pageSprint();
     case 'premium':     return pagePremium();
     case 'ab23':        return pageAb23();
+    case 'primo-giorno': return pageFirstDayPath();
     case 'ai-coach':    return pageAICoach();
     case 'behavior':    return pageBehavior();
     case 'attivazione': return pageActivationSprint();
@@ -8703,6 +8707,68 @@ const AB23_S15 = {
   trial_cancelled: 3, trial_started: 10, payers: 9, payers_m: 0, payers_a: 9,
 };
 
+// ── Primo giorno: il funnel della lista ─────────────────────────────────────────────────────
+// Una barra per passo nell'ordine della copia che ogni utente ha ricevuto, una serie per versione
+// della lista (le versioni affiancate). Ogni utente conta sulla sua copia, mai sulla riga attuale.
+// Gli eventi li manda il motore dell'app: path_step_opened / path_step_finished.
+async function fetchFirstDayPath() {
+  state.fdpLoading = true; state.fdpError = null;
+  render();
+  try {
+    const { data, error } = await sb.rpc('kpi_first_day_path', { p_name: state.fdpName });
+    if (error) throw error;
+    state.fdp = data || { versions: [], paths: [] };
+  } catch (e) {
+    state.fdpError = e.message || 'Errore caricamento funnel del primo giorno';
+  }
+  state.fdpLoading = false;
+  render();
+}
+
+function pageFirstDayPath() {
+  const fmtN = v => Number(v || 0).toLocaleString('it-IT');
+  const data = state.fdp || { versions: [], paths: [] };
+  const names = Array.from(new Set([state.fdpName, ...(data.paths || [])]));
+  const header = `
+    <div class="page-header" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div><div class="page-title">Primo giorno</div>
+        <div class="page-sub">Il percorso della lista, passo per passo${state.fdpLoading && state.fdp ? ' · <span class="pulse">aggiorno…</span>' : ''}</div></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="fdp-name" class="btn btn-ghost">${names.map(n => `<option value="${esc(n)}" ${n === state.fdpName ? 'selected' : ''}>Lista ${esc(n)}</option>`).join('')}</select>
+        <button id="fdp-refresh" class="btn-refresh" ${state.fdpLoading ? 'disabled' : ''}>Aggiorna</button>
+      </div>
+    </div>`;
+  if (state.fdpLoading && !state.fdp) return header + `<div class="card pulse" style="padding:40px;text-align:center;color:var(--muted)">Leggo la lista…</div>`;
+  if (state.fdpError && !state.fdp) return header + `<div class="card"><div style="color:var(--red);font-size:13px">${esc(state.fdpError)}</div></div>`;
+  const versions = data.versions || [];
+  if (!versions.length) return header + `<div class="card" style="padding:32px;color:var(--muted)">Nessun utente ha ancora ricevuto la lista ${esc(state.fdpName)}.</div>`;
+
+  const colors = ['var(--accent)', '#a78bfa', '#34d399', '#fbbf24'];
+  const cards = versions.map((v, vi) => {
+    const steps = v.steps || [];
+    const base = Math.max(1, ...steps.map(st => Number(st.users || 0)));
+    const color = colors[vi % colors.length];
+    const rows = steps.map(st => {
+      const w = Math.round(Number(st.opened || 0) / base * 100);
+      const wf = Math.round(Number(st.finished || 0) / base * 100);
+      return `<div style="display:grid;grid-template-columns:140px 1fr 190px;gap:10px;align-items:center;margin:6px 0">
+        <div style="font-size:13px">${st.idx + 1}. ${esc(st.step)}</div>
+        <div style="position:relative;height:22px;background:var(--surface2,rgba(127,127,127,.12));border-radius:4px">
+          <div style="position:absolute;inset:0 auto 0 0;width:${w}%;background:${color};opacity:.35;border-radius:4px"></div>
+          <div style="position:absolute;inset:0 auto 0 0;width:${wf}%;background:${color};border-radius:4px"></div>
+        </div>
+        <div style="font-size:12px;color:var(--muted)">${fmtN(st.opened)} aperti, ${fmtN(st.finished)} finiti${Number(st.purchased) ? `, <b>${fmtN(st.purchased)} acquisti</b>` : ''}</div>
+      </div>`;
+    }).join('');
+    const label = v.version === 0 ? 'riserva offline' : `versione ${v.version}`;
+    return `<div class="card" style="flex:1 1 420px;min-width:0">
+      <div class="card-title">Lista ${esc(data.name)}, ${label}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${fmtN(base)} persone hanno ricevuto questa copia. Barra chiara: aperti; piena: finiti.</div>
+      ${rows}</div>`;
+  }).join('');
+  return header + `<div style="display:flex;gap:16px;flex-wrap:wrap">${cards}</div>`;
+}
+
 async function fetchPaywallArms() {
   state.paywallArmsLoading = true; state.paywallArmsError = null;
   render();
@@ -11651,6 +11717,7 @@ function attachEvents() {
       if (state.page === 'premium'    && !state.creativesAudit && !state.creativesAuditLoading) fetchCreativesAudit();
       if (state.page === 'premium'    && !state.purchases      && !state.purchasesLoading)      fetchPaywallPurchases();
       if (state.page === 'ab23'       && !state.paywallArms    && !state.paywallArmsLoading)    fetchPaywallArms();
+      if (state.page === 'primo-giorno' && !state.fdp && !state.fdpLoading) fetchFirstDayPath();
       if (state.page === 'ai-coach') {
         // pagina AI Coach: i suoi dati li carica kpi-ai-coach.js
         aicEnter();
@@ -13082,6 +13149,8 @@ function attachEvents() {
 
   // A/B test 23
   document.getElementById('ab23-refresh')?.addEventListener('click', () => fetchPaywallArms());
+  document.getElementById('fdp-refresh')?.addEventListener('click', () => fetchFirstDayPath());
+  document.getElementById('fdp-name')?.addEventListener('change', (e) => { state.fdpName = e.target.value; fetchFirstDayPath(); });
 
   // Premium
   document.getElementById('premium-sprint-sel')?.addEventListener('change', e => {
