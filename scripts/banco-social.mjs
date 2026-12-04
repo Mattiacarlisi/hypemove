@@ -223,6 +223,25 @@ verifica('segnata sul profilo', (await page.locator('.so-sch').innerText()).incl
 await page.keyboard.press('Escape');
 await page.locator('aside .nav-item', { hasText: 'Programma' }).click();
 verifica('la storia approvata non entra nel programma', !(await page.locator('main').innerText()).includes('Allenati'));
+
+// 7. scheda aperta da ore: tornando sulla pagina si vedono le immagini rifatte nel frattempo (04/12: il telefono
+// mostrava ancora il sottotitolo vecchio perché con una scheda aperta i dati non si rileggevano mai)
+await page.locator('aside .nav-item', { hasText: 'Post' }).click();
+await page.locator('.so-card').first().click();
+await pausa(300);
+const torna = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+const rifai = (nuovo) => page.evaluate((nuovo) => { const id = document.querySelector('.so-vel').dataset.id; window.__FX.tabelle.social_posts.find((x) => x.id === id).media[0].path = nuovo; }, nuovo);
+const primaImg = () => page.locator('.so-vel .so-giro img').first().getAttribute('src');
+await page.locator('#so-did').fill('una didascalia non salvata');
+await page.locator('.so-vel h2').click();
+await rifai('posts/banco-st-2.jpg');
+await torna(); await pausa(400);
+verifica('con qualcosa di non salvato la scheda resta com’è', !(await primaImg()).includes('banco-st-2'));
+await page.locator('#so-did').fill(await page.evaluate(() => window.__FX.tabelle.social_posts.find((x) => x.id === document.querySelector('.so-vel').dataset.id).didascalia));
+await page.locator('.so-vel h2').click();
+await torna(); await pausa(400);
+verifica('tornando sulla pagina la scheda aperta mostra le immagini nuove', (await primaImg()).includes('banco-st-2') && (await page.locator('.so-vel').count()) === 1);
+await page.keyboard.press('Escape');
 if (process.argv.includes('--foto')) { await page.locator('aside .nav-item', { hasText: 'Storie' }).click(); await page.screenshot({ path: path.join(OUT, 'storie.png') }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: path.join(OUT, 'storie-telefono.png') }); await page.locator('.so-ev-cop').first().click(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'storie-scheda.png') }); await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1280, height: 720 }); console.log('Foto: ' + path.join(OUT, 'storie.png')); }
 
 // mobile: niente scroll orizzontale

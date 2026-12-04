@@ -759,6 +759,8 @@ async function nuovaVersione() {
 nuovaVersione();
 // Una prova chiesta esce al giro del cron (ogni 5 minuti): finché c'è, la pagina si rilegge ogni minuto da sola.
 setInterval(async () => { if (document.visibilityState !== 'visible' || !S.caricato || occupato || !S.posts.some((p) => prova(p) === 'in_corso') || /TEXTAREA|INPUT|SELECT/.test(document.activeElement?.tagName || '') || sporco()) return; try { await carica(); disegna(); } catch (e) { console.error('social', e); } }, 60000);
-// Tornando sulla pagina si rileggono i dati, ma mai mentre si sta scrivendo o con una scheda aperta.
-document.addEventListener('visibilitychange', async () => { if (document.visibilityState !== 'visible' || !S.caricato || S.apri || occupato || /TEXTAREA|INPUT|SELECT/.test(document.activeElement?.tagName || '') || document.querySelector('.so-vel')) return; if (await nuovaVersione()) { location.reload(); return; } try { await carica(); disegna(); } catch (e) { console.error('social', e); } });
+// Tornando sulla pagina si rileggono i dati, anche con una scheda aperta: chi scorre i post con ‹ › la tiene
+// aperta per ore e altrimenti vedrebbe le immagini di prima. Mai mentre si scrive o con qualcosa di non salvato;
+// la scheda si ridisegna da sola (disegna → scheda) e tiene il carosello se le immagini non sono cambiate.
+document.addEventListener('visibilitychange', async () => { if (document.visibilityState !== 'visible' || !S.caricato || occupato || /TEXTAREA|INPUT|SELECT/.test(document.activeElement?.tagName || '') || sporco() || (!S.apri && document.querySelector('.so-vel'))) return; if (await nuovaVersione()) { location.reload(); return; } try { await carica(); disegna(); } catch (e) { console.error('social', e); } });
 avvia();
