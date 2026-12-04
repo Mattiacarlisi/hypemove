@@ -216,7 +216,7 @@ button.so-tile { cursor: pointer; }
 .so-passi { padding-left: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; } .so-passi a, .so-tab a { color: var(--purple); } .so-passi b { font-weight: 600; overflow-wrap: anywhere; }
 .so-tab td:first-child { max-width: 260px; }
 @media (max-width: 900px) {
-  .so-bassa { grid-template-columns: repeat(5, 1fr); }
+  .so-bassa { grid-template-columns: repeat(6, 1fr); }
   .so-voce .so-b { width: 100%; }
   .so-tile.quattro { grid-template-columns: 1fr 1fr; }
   .so-tile > span { padding: 11px 10px; font-size: 12px; } .so-tile .so-num { font-size: 22px; }
@@ -314,3 +314,23 @@ a.so-pf-i:hover { border-color: var(--purple); }
 .so-sel-v small { color: var(--muted); font-size: 12.5px; }
 .so-ob article.spento { opacity: .55; }
 @media (max-width: 900px) { .so-sel-b { min-height: 92px; padding: 12px; } .so-sel-v .so-num { font-size: 22px; } }
+
+/* storie in evidenza: una fila per evidenza, copertina tonda come sul profilo */
+.so-sx.storia .so-giro img { aspect-ratio: 9/16; max-height: calc(100vh - 110px); }
+.so-ev { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; display: grid; gap: 12px; min-width: 0; }
+.so-ev.deciso { border-color: var(--border2); }
+.so-ev-t { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.so-ev-t > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.so-ev-t strong { font-size: 15px; }
+.so-ev-t span:not(.so-st) { color: var(--muted); font-size: 12.5px; }
+.so-ev-cop { flex: none; width: 68px; height: 68px; border-radius: 50%; padding: 3px; border: 2px solid var(--so-ora); background: var(--surface2); cursor: pointer; overflow: hidden; }
+.so-ev-cop img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.so-ev-fila { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.so-ev-fila::-webkit-scrollbar { display: none; }
+.so-ev-fila button { flex: none; width: 92px; aspect-ratio: 9/16; border: 0; padding: 0; border-radius: 10px; overflow: hidden; background: var(--surface2); cursor: pointer; }
+.so-ev-fila img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.so-ev-az { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.so-ev-az .so-b:first-child { grid-column: auto; }
+.so-ev-come ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: #d6d6ea; }
+@media (max-width: 560px) { .so-ev-az { grid-template-columns: minmax(0, 1fr); } }
+.so-ev > .so-esito { border-radius: 10px; }

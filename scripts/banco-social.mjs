@@ -27,6 +27,9 @@ const FILE = {
   'banco-edizione.mp4': path.join(CREATIVE, 'social', 'edizione-straordinaria-b.mp4'),
   'banco-pigri.png': path.join(CREATIVE, 'hypemove-pigri-4x5-1080x1350.png'),
   'banco-pocotempo.png': path.join(CREATIVE, 'hypemove-poco-tempo-4x5-1080x1350.png'),
+  'banco-st-1.jpg': path.join(CREATIVE, 'social', 'storie', 'b-allenati-1.jpg'),
+  'banco-st-2.jpg': path.join(CREATIVE, 'social', 'storie', 'b-allenati-2.jpg'),
+  'banco-st-cop.jpg': path.join(CREATIVE, 'social', 'storie', 'copertina-b-allenati.jpg'),
 };
 for (const v of ['banco-attrezzi', 'banco-frigo', 'banco-edizione']) {
   const jpg = path.join(OUT, v + '.jpg');
@@ -43,6 +46,8 @@ const posts = [
   { ...base, id: 'banco-pigri', ordine: 2, titolo: 'Per pigri che ci riprovano', tema: 'miserve', formato: 'fr', stato: 'da_vedere', media: [{ path: 'posts/banco-pigri.png', type: 'image' }], didascalia: 'Cinque minuti, dal divano al tappeto. Salvalo per stasera.' },
   { ...base, id: 'banco-frigo', ordine: 3, titolo: 'Il frigo di notte', tema: 'sonoio', formato: 're', stato: 'approvato', publish_at: ISO('2026-11-30T11:30:00Z'), media: [{ path: 'posts/banco-frigo.mp4', type: 'video' }], didascalia: 'Mezzanotte, la luce del frigo, e tu.' },
   { ...base, id: 'banco-pocotempo', ordine: 4, titolo: 'Poco tempo', tema: 'parliamone', formato: 'fr', stato: 'approvato', publish_at: ISO('2026-12-02T19:30:00Z'), tt_escluso: true, media: [{ path: 'posts/banco-pocotempo.png', type: 'image' }], didascalia: 'Quanto tempo hai davvero per te durante la settimana?' },
+  // Un'evidenza: non deve mai comparire fra i post, nel programma o nel profilo.
+  { ...base, id: 'storie-allenati', ordine: 0, titolo: 'Allenati', tema: 'miserve', formato: 'st', evidenza: 'allenati', copertina: 'posts/banco-st-cop.jpg', messa_il: null, tt_escluso: true, stato: 'da_vedere', didascalia: '', media: [{ path: 'posts/banco-st-1.jpg', type: 'image' }, { path: 'posts/banco-st-2.jpg', type: 'image' }] },
   { ...base, id: 'banco-edizione', ordine: 5, titolo: 'Edizione straordinaria', tema: 'sonoio', formato: 're', stato: 'pubblicato', pubblicato_il: ISO('2026-11-25T18:00:00Z'), ig_media_id: '1800000000000000', permalink: 'https://www.instagram.com/reel/BANCO0000/', tt_stato: 'uscito', tt_il: ISO('2026-11-25T18:05:00Z'), tt_permalink: 'https://www.tiktok.com/@hypemove.app/video/7400000000000000000', media: [{ path: 'posts/banco-edizione.mp4', type: 'video' }], didascalia: 'Ultim’ora dal divano.' },
 ];
 const giorni = (f) => Array.from({ length: 30 }, (_, i) => { const d = new Date(Date.UTC(2026, 9, 28 + i)); return { g: d.toISOString().slice(0, 10), ...f(i) }; });
@@ -195,6 +200,30 @@ verifica('post TikTok elencati', (await page.locator('.so-righe li').count()) >=
 await tocca(page.locator('.so-chip', { hasText: 'Link in bio' }), 3000);
 await sotto('We only publish to and read data from our own TikTok account.');
 await pausa(3500);
+
+// 6. storie in evidenza: pagina loro, mai nel feed
+await page.keyboard.press('Escape');
+await page.locator('aside .nav-item', { hasText: 'Post' }).click();
+verifica('le storie non sono fra i post', (await page.locator('.so-card').filter({ hasText: 'Allenati' }).count()) === 0);
+await page.locator('aside .nav-item', { hasText: 'Storie' }).click();
+const ev = page.locator('.so-ev').filter({ hasText: 'Allenati' });
+verifica('evidenza nella pagina Storie', await ev.count() === 1);
+verifica('copertina e due storie', (await ev.locator('.so-ev-cop img').count()) === 1 && (await ev.locator('.so-ev-fila img').count()) === 2);
+await ev.locator('.so-ev-fila button').first().click();
+const sch = page.locator('.so-sch');
+const testoSch = await sch.innerText();
+verifica('scheda storia senza didascalia, programma e piattaforme', !testoSch.includes('Didascalia') && !testoSch.includes('Quando esce') && !testoSch.includes('Dove esce'));
+await page.locator('.so-frecce button', { hasText: 'Approva' }).click();
+await page.waitForTimeout(200);
+const dopo = await page.locator('.so-sch').innerText();
+verifica('approvata: da mettere dal telefono, con Salva', dopo.includes('Da mettere dal telefono') && dopo.includes('Salva sul telefono') && !dopo.includes('Scegli quando esce'));
+await page.locator('.so-sch button', { hasText: 'L’ho messa sul profilo' }).click();
+await page.waitForTimeout(200);
+verifica('segnata sul profilo', (await page.locator('.so-sch').innerText()).includes('Sul profilo'));
+await page.keyboard.press('Escape');
+await page.locator('aside .nav-item', { hasText: 'Programma' }).click();
+verifica('la storia approvata non entra nel programma', !(await page.locator('main').innerText()).includes('Allenati'));
+if (process.argv.includes('--foto')) { await page.locator('aside .nav-item', { hasText: 'Storie' }).click(); await page.screenshot({ path: path.join(OUT, 'storie.png') }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: path.join(OUT, 'storie-telefono.png') }); await page.locator('.so-ev-cop').first().click(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'storie-scheda.png') }); await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1280, height: 720 }); console.log('Foto: ' + path.join(OUT, 'storie.png')); }
 
 // mobile: niente scroll orizzontale
 taglioA = secondi();

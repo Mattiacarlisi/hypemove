@@ -15,6 +15,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const PAGINE = [
   ['oggi', 'Oggi', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
   ['post', 'Post', 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z'],
+  ['storie', 'Storie', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.500a4.500 4.500 0 1 0 0 9a4.500 4.500 0 1 0 0-9z'],
   ['programma', 'Programma', 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4'],
   ['risultati', 'Risultati', 'M4 20V10M10 20V4M16 20v-7M22 20H2'],
   ['idee', 'Idee', 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.600 10.800c.6.500 1 1.200 1 2.200h5.200c0-1 .4-1.700 1-2.200A6 6 0 0 0 12 3z'],
@@ -22,11 +23,15 @@ const PAGINE = [
 const STATI = { da_vedere: 'Da decidere', revisione: 'Da rifare', rifatto: 'Rifatto, da decidere', approvato: 'Approvato', scartato: 'Scartato', pubblicato: 'Pubblicato', archivio: 'Archivio' };
 const TEMI = { sonoio: 'Sono io', parliamone: 'Parliamone', miserve: 'Mi serve', natale: 'Natale' };
 const TEMI_NOTA = { sonoio: 'Per le condivisioni', parliamone: 'Per i commenti', miserve: 'Per i salvataggi', natale: 'Dall’8 al 27 dicembre' };
-const FORMATI = { fr: 'Frase e risposta', qu: 'Carta a quadretti', pd: 'Prima e dopo', sc: 'Scene da film', fo: 'Foto di casa', na: 'Natale', fi: 'Figurine', tr: 'Tribunale di Moovy', re: 'Reel', tv: 'Quiz in tv', se: 'Da tenere', ar: 'Archivio' };
+const FORMATI = { fr: 'Frase e risposta', qu: 'Carta a quadretti', pd: 'Prima e dopo', sc: 'Scene da film', fo: 'Foto di casa', na: 'Natale', fi: 'Figurine', tr: 'Tribunale di Moovy', re: 'Reel', tv: 'Quiz in tv', se: 'Da tenere', ar: 'Archivio', st: 'Storia in evidenza' };
+// Storie in evidenza (formato 'st', una riga per evidenza): non escono mai nel feed. Le mette Mattia dal telefono,
+// perché evidenza e copertina Instagram non si creano via API; il database vieta programma, TikTok e «pubblicato».
+const EVIDENZE = ['inizia', 'allenati', 'calorie', 'chi'];
+const storia = (p) => p.formato === 'st';
 const SETTIMANA = 13;                 // post previsti a settimana (due al giorno, uno la domenica)
 const INIZIO = '2026-11-30';
 
-const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'obiettivi', piat: 'instagram', giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
+const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'obiettivi', piat: 'instagram', giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
 try { const p = localStorage.getItem('hm_social_page'); if (PAGINE.some(([k]) => k === p)) S.page = p; } catch (e) {}
 
 // ── piccoli attrezzi ──
@@ -59,7 +64,7 @@ const alza = (t) => { t.style.height = 'auto'; t.style.height = Math.min(t.scrol
 let toastT;
 // azione = [testo, fn]: un tasto dentro il toast (es. «Annulla»), che allora resta più a lungo.
 function toast(msg, ok, azione) { document.querySelector('.toast')?.remove(); const t = el('div', { className: 'toast ' + (ok === false ? 'error' : 'success') + (azione ? ' con-tasto' : ''), role: 'status' }, el('span', { textContent: msg }), azione ? el('button', { type: 'button', className: 'so-toast-b', textContent: azione[0], on: { click: () => { t.remove(); azione[1](); } } }) : null); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), azione ? 7000 : 3200); }
-const post = (id) => S.posts.find((p) => p.id === id);
+const post = (id) => S.posts.find((p) => p.id === id) || S.storie.find((p) => p.id === id);
 const revDi = (id) => S.rev.filter((r) => r.post_id === id).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
 const daDecidere = () => S.posts.filter((p) => p.stato === 'da_vedere' || p.stato === 'rifatto');
 const approvatiLiberi = () => S.posts.filter((p) => p.stato === 'approvato' && !p.publish_at);
@@ -135,7 +140,8 @@ async function carica() {
   ]);
   const err = [p, r, i, o].find((x) => x.error);
   if (err) throw err.error;
-  Object.assign(S, { posts: p.data, rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, caricato: true });
+  // Le storie stanno in una lista a parte: così Post, Programma, Profilo e Oggi non le vedono mai come post del feed.
+  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, caricato: true });
 }
 // Ogni scrittura: prima il server, poi la pagina si ridisegna con quello che il server ha davvero.
 let occupato = false;
@@ -167,6 +173,7 @@ async function decidi(id, stato) {
 const dataBreve = (t) => leggibile(giorno(t), { weekday: 'short', day: 'numeric', month: 'short' }) + ' alle ' + ora(t);
 // Cosa è successo a questo post, a parole, e cosa succede adesso.
 function esito(p) {
+  if (storia(p) && p.stato === 'approvato') return p.messa_il ? ['pub', '✓', 'Sul profilo', 'Messa ' + dataBreve(p.messa_il)] : ['si', '✓', 'Approvata', 'Da mettere dal telefono'];
   if (p.pubblicazione === 'errore') return ['no', '!', 'Non è uscito', p.pubblicazione_errore || ''];
   if (p.pubblicazione === 'in_corso') return ['att', '…', 'Sta uscendo', 'Ci vuole un minuto'];
   if (p.stato === 'approvato') return ['si', '✓', 'Approvato', p.publish_at ? 'Esce ' + dataBreve(p.publish_at) : p.etichetta_ia ? 'Da pubblicare a mano' : 'Scegli quando esce'];
@@ -216,7 +223,32 @@ function riquadroPiattaforme(p) {
 }
 
 // ── cornice ──
-function conta(k) { return k === 'post' ? daDecidere().length : k === 'programma' ? approvatiLiberi().length : 0; }
+const storieDaMettere = () => S.storie.filter((p) => p.stato === 'approvato' && !p.messa_il);
+function conta(k) { return k === 'post' ? daDecidere().length : k === 'storie' ? S.storie.filter(daDec).length + storieDaMettere().length : k === 'programma' ? approvatiLiberi().length : 0; }
+
+// Salva sul telefono le storie di un'evidenza e la copertina: con la condivisione del telefono finiscono nelle foto,
+// dove Instagram le prende per la storia. Dove la condivisione di file non c'è (computer) si scaricano.
+async function salvaStorie(p) {
+  const voci = [...p.media.map((m, i) => [MEDIA + m.path, p.id + '-' + (i + 1) + '.jpg']), ...(p.copertina ? [[MEDIA + p.copertina, p.id + '-copertina.jpg']] : [])];
+  let file;
+  try { file = await Promise.all(voci.map(async ([u, nome]) => { const r = await fetch(u); if (!r.ok) throw new Error('file ' + r.status); return new File([await r.blob()], nome, { type: 'image/jpeg' }); })); }
+  catch (e) { console.error('social', e); toast(navigator.onLine === false ? 'Sei senza connessione.' : 'Le immagini non si scaricano. Riprova.', false); return; }
+  if (navigator.canShare?.({ files: file })) {
+    try { await navigator.share({ files: file }); } catch (e) { if (e.name !== 'AbortError') toast('Non salvate. Riprova.', false); }
+    return;
+  }
+  for (const f of file) { const u = URL.createObjectURL(f); const a = el('a', { href: u, download: f.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+  toast(file.length + ' immagini scaricate');
+}
+const segnaMessa = (p, si) => aggiorna(p.id, { messa_il: si ? new Date().toISOString() : null }, si ? 'Segnata sul profilo' : 'Tolta la spunta');
+// Riquadro nella scheda di un'evidenza approvata: salva, i tre passi sul telefono, «le ho messe».
+function riquadroStoria(p) {
+  if (!storia(p) || p.stato !== 'approvato') return null;
+  return el('div', { className: 'so-box so-ev-come' },
+    el('span', { className: 'so-lab', style: 'margin:0', textContent: 'Come si mette' }),
+    el('ol', {}, el('li', { textContent: 'Salva le immagini sul telefono.' }), el('li', { textContent: 'Pubblicale come storia, in ordine.' }), el('li', { textContent: 'Tieni premuto sul cerchio Evidenza e scegli la copertina.' })),
+    el('div', { className: 'so-due' }, bottone('Salva sul telefono', 'pri', () => salvaStorie(p)), p.messa_il ? bottone('Non è ancora sul profilo', '', () => segnaMessa(p, false)) : bottone('L’ho messa sul profilo', '', () => segnaMessa(p, true))));
+}
 function vai(k) { S.page = k; S.recenti.clear(); try { localStorage.setItem('hm_social_page', k); } catch (e) {} window.scrollTo(0, 0); disegna(); }
 function disegna() {
   const app = document.getElementById('app');
@@ -277,17 +309,17 @@ function scheda() {
   const giro = el('div', { className: 'so-giro', tabIndex: 0 }, p.media.map((m, n) => m.type === 'video' ? el('video', { src: MEDIA + m.path, poster: thumb(m), controls: true, playsInline: true, preload: 'metadata', on: { error: (e) => senzaFile(e.currentTarget, true) } }) : el('img', { src: MEDIA + m.path, alt: p.titolo + (p.media.length > 1 ? ', pagina ' + (n + 1) : '') })));
   const pag = p.media.length > 1 ? el('div', { className: 'so-pag', textContent: '1 di ' + p.media.length }) : null;
   if (pag) giro.addEventListener('scroll', () => { pag.textContent = Math.round(giro.scrollLeft / giro.clientWidth + 1) + ' di ' + p.media.length; });
-  const sx = el('div', { className: 'so-sx' + (p.media[0]?.type === 'video' ? ' reel' : '') }, giro, pag);
+  const sx = el('div', { className: 'so-sx' + (p.media[0]?.type === 'video' ? ' reel' : '') + (storia(p) ? ' storia' : '') }, giro, pag);
   sx.dataset.media = JSON.stringify(p.media);
   const dx = el('div', { className: 'so-dx' });
   dx.append(el('div', { className: 'so-tit' }, el('div', { style: 'flex:1;min-width:0;display:grid;gap:6px' }, el('div', { className: 'so-riga' }, el('span', { className: 'so-st ' + p.stato, textContent: STATI[p.stato] }), el('span', { textContent: FORMATI[p.formato] || '' })), el('h2', { textContent: p.titolo })), el('button', { type: 'button', className: 'so-x', textContent: '✕', aria: { label: 'Chiudi' }, on: { click: chiudiSeSalvato } })));
 
   const fa = fascia(p, true);
   if (fa) {
-    if (p.stato === 'approvato' && !p.publish_at && !p.etichetta_ia && pronto(p)) { const posto = primoPosto(p.id); fa.append(el('div', { className: 'so-due' }, posto ? bottone(dataBreve(posto), 'pri', () => programma(p, posto)) : null, bottone('Scelgo io', '', () => document.getElementById('so-g')?.scrollIntoView({ block: 'center' })))); }
+    if (p.stato === 'approvato' && !storia(p) && !p.publish_at && !p.etichetta_ia && pronto(p)) { const posto = primoPosto(p.id); fa.append(el('div', { className: 'so-due' }, posto ? bottone(dataBreve(posto), 'pri', () => programma(p, posto)) : null, bottone('Scelgo io', '', () => document.getElementById('so-g')?.scrollIntoView({ block: 'center' })))); }
     dx.prepend(fa);
   }
-  dx.append(riquadroProva(p) || '', riquadroPiattaforme(p) || '');
+  dx.append(riquadroProva(p) || '', (storia(p) ? riquadroStoria(p) : riquadroPiattaforme(p)) || '');
   // didascalia
   const ta = el('textarea', { className: 'so-ta', id: 'so-did', value: B.did ?? p.didascalia, maxLength: 2200, readOnly: chiuso });
   const salva = bottone('Salva didascalia', 'pri', async () => { const v = ta.value.trim(); B.did = null; if (!(await aggiorna(p.id, { didascalia: v }, 'Didascalia salvata'))) { B.did = v; scheda(); } });
@@ -295,7 +327,8 @@ function scheda() {
   const avv = el('ul', { className: 'so-avv' }), cont = el('small');
   const stato = () => { const diversa = ta.value.trim() !== p.didascalia; cont.textContent = ta.value.length + ' su 2.200'; avv.replaceChildren(...(chiuso ? [] : controllaTesto(ta.value).map((x) => el('li', { textContent: x })))); salva.hidden = chiuso || !diversa; if (indietro) indietro.hidden = chiuso || diversa; };
   ta.addEventListener('input', () => { B.did = ta.value; alza(ta); stato(); }); stato();
-  dx.append(el('div', {}, el('label', { className: 'so-lab', for: 'so-did', textContent: 'Didascalia' }), ta, avv, el('div', { className: 'so-fine', style: 'margin-top:8px' }, salva, indietro, cont)));
+  // Le storie non hanno didascalia: su Instagram il testo sta dentro l'immagine.
+  if (!storia(p)) dx.append(el('div', {}, el('label', { className: 'so-lab', for: 'so-did', textContent: 'Didascalia' }), ta, avv, el('div', { className: 'so-fine', style: 'margin-top:8px' }, salva, indietro, cont)));
   if (p.etichetta_ia || p.fonte) dx.append(el('div', { className: 'so-riga' }, p.etichetta_ia ? el('span', { className: 'so-st rifatto', textContent: 'Va pubblicato con l’etichetta IA' }) : null, p.fonte ? el('span', { textContent: p.fonte }) : null));
 
   if (!['archivio', 'pubblicato'].includes(p.stato)) {
@@ -319,7 +352,7 @@ function scheda() {
       inv.disabled = !(B.nota || '').trim();
       nota.addEventListener('input', () => { B.nota = nota.value; inv.disabled = !nota.value.trim(); });
       dx.append(el('div', { className: 'so-box' }, el('span', { className: 'so-lab', style: 'margin:0', textContent: 'Cosa va rifatto' }),
-        el('div', { className: 'so-tre' }, [['tutto', 'Tutto'], ['immagine', p.media[0]?.type === 'video' ? 'Video' : 'Immagine'], ['didascalia', 'Didascalia']].map(([k, t]) => bottone(t, B.cosa === k ? 'rev' : '', () => { B.cosa = k; B.nota = nota.value; scheda(); }, { aria: { pressed: String(B.cosa === k) } }))),
+        el('div', { className: 'so-tre' }, (storia(p) ? [['tutto', 'Tutte'], ['immagine', 'Una o più immagini']] : [['tutto', 'Tutto'], ['immagine', p.media[0]?.type === 'video' ? 'Video' : 'Immagine'], ['didascalia', 'Didascalia']]).map(([k, t]) => bottone(t, B.cosa === k ? 'rev' : '', () => { B.cosa = k; B.nota = nota.value; scheda(); }, { aria: { pressed: String(B.cosa === k) } }))),
         nota, inv));
     }
   }
@@ -329,8 +362,8 @@ function scheda() {
     el('div', {}, el('small', { textContent: { tutto: 'Tutto', immagine: 'Immagine', didascalia: 'Didascalia' }[x.cosa] + ', ' + leggibile(giorno(x.created_at), { day: 'numeric', month: 'short' }) + ' ' + ora(x.created_at) + (x.stato === 'chiusa' ? ', chiusa' : '') }), x.nota),
     x.risposta ? el('div', { className: 'risp' }, el('small', { textContent: 'Fatto' }), x.risposta) : null]))));
 
-  // programma: solo i post approvati
-  if (p.stato === 'approvato') {
+  // programma: solo i post approvati (mai le storie)
+  if (p.stato === 'approvato' && !storia(p)) {
     const ok = pronto(p);
     const g = el('input', { type: 'date', className: 'so-in', id: 'so-g', value: p.publish_at ? giorno(p.publish_at) : p.data_consigliata || '', aria: { label: 'Giorno' } });
     const o = el('input', { type: 'time', className: 'so-in', value: p.publish_at ? ora(p.publish_at) : '12:30', aria: { label: 'Ora' } });
@@ -341,7 +374,7 @@ function scheda() {
     dx.append(el('div', {}, el('label', { className: 'so-lab', for: 'so-g', textContent: 'Quando esce' }), el('div', { className: 'so-due' }, g, o), el('div', { className: 'so-fine', style: 'margin-top:8px' }, sal, tog), ok ? null : el('p', { className: 'so-riga', textContent: 'Prima vanno sistemati i controlli.' })));
   } else if (!['archivio', 'scartato', 'pubblicato'].includes(p.stato) && p.data_consigliata) dx.append(el('p', { className: 'so-riga', textContent: 'Pensato per ' + leggibile(p.data_consigliata) }));
   if (p.pubblicazione === 'errore') dx.append(el('div', { className: 'so-box' }, el('strong', { textContent: 'Non è uscito' }), el('p', { className: 'so-riga', textContent: p.pubblicazione_errore || '' }), bottone('Riprova adesso', 'pri', () => scrivi(() => sb.rpc('social_riprova', { p_post: p.id }), 'Riprovo entro 5 minuti'))));
-  if (p.stato === 'approvato') {
+  if (p.stato === 'approvato' && !storia(p)) {
     const l = el('input', { type: 'url', className: 'so-in', id: 'so-link', placeholder: 'https://www.instagram.com/p/…', style: 'width:100%', value: B.link || '' });
     l.addEventListener('input', () => { B.link = l.value; });
     dx.append(el('details', { className: 'so-mano', open: !!B.link }, el('summary', { textContent: 'L’ho pubblicato a mano' }), el('label', { className: 'so-lab', for: 'so-link', style: 'margin:0', textContent: 'Link del post (se ce l’hai)' }), l, bottone('Segna come pubblicato', '', () => { const v = l.value.trim(); if (v && !/^https:\/\/(www\.)?instagram\.com\//.test(v)) { toast('Il link deve essere di Instagram.', false); return; } aggiorna(p.id, { stato: 'pubblicato', pubblicato_il: new Date().toISOString(), permalink: v || null }, 'Segnato come pubblicato'); })));
@@ -422,7 +455,10 @@ const VISTE = {
     if (d.length) box.append(voce(d.length, d.length === 1 ? 'post da decidere' : 'post da decidere', rif.length ? rif.length + (rif.length === 1 ? ' rifatto come chiedevi' : ' rifatti come chiedevi') : 'Uno alla volta', 'Inizia', () => { const c = [...rif, ...d.filter((p) => p.stato !== 'rifatto')].map((p) => p.id); apri(c[0], c); }, true));
     if (lib.length) box.append(voce(lib.length, lib.length === 1 ? 'approvato senza data' : 'approvati senza data', null, 'Metti in programma', () => vai('programma'), !d.length));
     if (rev.length) box.append(voce(rev.length, rev.length === 1 ? 'da rifare' : 'da rifare', 'Tocca a Claude', 'Vedi', () => { S.stato = 'revisione'; S.tema = 'tutti'; vai('post'); }));
-    if (!d.length && !lib.length && !rev.length) box.append(vuoto('Tutto deciso.'));
+    const sd = S.storie.filter(daDec), sm = storieDaMettere();
+    if (sd.length) box.append(voce(sd.length, sd.length === 1 ? 'evidenza da decidere' : 'evidenze da decidere', 'Storie in evidenza', 'Vedi', () => vai('storie')));
+    if (sm.length) box.append(voce(sm.length, sm.length === 1 ? 'evidenza da mettere' : 'evidenze da mettere', 'Dal telefono', 'Vedi', () => vai('storie')));
+    if (!d.length && !lib.length && !rev.length && !sd.length && !sm.length) box.append(vuoto('Tutto deciso.'));
     main.append(box);
     if (!collegato() || scaduto()) main.append(el('button', { type: 'button', className: 'so-avviso so-avb', on: { click: () => { S.piat = 'instagram'; S.ris = 'instagram'; vai('risultati'); } } }, scaduto() ? 'Il collegamento con Instagram è scaduto: rinnovalo ›' : 'Instagram da collegare: manca un passaggio tuo ›'));
     else if (S.conn.ultimo_errore) main.append(el('p', { className: 'so-avviso', textContent: 'Instagram non si aggiorna: ' + S.conn.ultimo_errore }));
@@ -443,6 +479,32 @@ const VISTE = {
     const gruppi = []; for (const p of vis) { const k = p.stato === 'rifatto' || S.recenti.get(p.id) === 'rifatto' ? 'rifatto' : senzaTema ? S.stato : p.tema + '/' + p.formato; let g = gruppi.find((x) => x.k === k); if (!g) gruppi.push(g = { k, p, l: [] }); g.l.push(p); }
     const coda = gruppi.flatMap((g) => g.l.map((p) => p.id));
     for (const g of gruppi) main.append(g.k === 'rifatto' ? el('h2', { className: 'so-h2' }, 'Rifatti', el('small', { textContent: 'Come chiedevi tu' })) : senzaTema ? '' : el('h2', { className: 'so-h2' }, FORMATI[g.p.formato] || '', el('small', { textContent: g.p.formato === 'na' ? TEMI_NOTA.natale : TEMI[g.p.tema] + '. ' + TEMI_NOTA[g.p.tema] })), el('div', { className: 'so-grid' }, g.l.map((p) => carta(p, coda))));
+  },
+
+  // Storie in evidenza: una fila per evidenza, nell'ordine del profilo. Copertina tonda come su Instagram.
+  storie(main) {
+    main.append(testa('Storie in evidenza', 'Stanno sotto la bio. Non escono mai nel feed: le metti tu dal telefono.'));
+    const l = [...S.storie].sort((a, b) => (EVIDENZE.indexOf(a.evidenza) - EVIDENZE.indexOf(b.evidenza)) || a.ordine - b.ordine);
+    if (!l.length) { main.append(vuoto('Ancora nessuna storia.')); return; }
+    const coda = l.map((p) => p.id);
+    for (const p of l) {
+      const deciso = !daDec(p), fermo = p.stato === 'archivio', ultima = revDi(p.id).at(-1);
+      const sez = el('section', { className: 'so-ev' + (S.recenti.has(p.id) ? ' deciso' : '') },
+        el('div', { className: 'so-ev-t' },
+          el('button', { type: 'button', className: 'so-ev-cop', aria: { label: 'Apri ' + p.titolo }, on: { click: () => apri(p.id, coda) } }, p.copertina ? el('img', { src: thumb({ path: p.copertina }), alt: '', loading: 'lazy', on: { error: (e) => senzaFile(e.currentTarget) } }) : null),
+          el('div', {}, el('strong', { textContent: p.titolo }), el('span', { textContent: p.media.length + (p.media.length === 1 ? ' storia' : ' storie') + (p.stato === 'rifatto' ? ', rifatta' : '') })),
+          p.stato === 'revisione' || p.stato === 'scartato' ? el('span', { className: 'so-st ' + p.stato, textContent: STATI[p.stato] }) : null),
+        fascia(p),
+        p.stato === 'rifatto' && ultima?.risposta ? el('p', { className: 'so-riga', textContent: ultima.risposta }) : p.stato === 'revisione' && ultima ? el('p', { className: 'so-riga', textContent: '«' + ultima.nota + '»' }) : null,
+        el('div', { className: 'so-ev-fila' }, p.media.map((m, n) => el('button', { type: 'button', aria: { label: p.titolo + ', storia ' + (n + 1) }, on: { click: () => apri(p.id, coda) } }, el('img', { src: thumb(m), alt: '', loading: 'lazy', on: { error: (e) => senzaFile(e.currentTarget) } })))),
+        fermo ? null : el('div', { className: 'so-az so-ev-az' }, !deciso
+          ? [bottone('✓ Approva', 'ok', () => decidi(p.id, 'approvato')), bottone('Fai rifare', '', () => apri(p.id, coda, true)), bottone('Scarta', '', () => decidi(p.id, 'scartato'))]
+          : [p.stato === 'approvato' ? bottone('Salva sul telefono', p.messa_il ? '' : 'pri', () => salvaStorie(p)) : null,
+             p.stato === 'approvato' && !p.messa_il ? bottone('L’ho messa sul profilo', '', () => segnaMessa(p, true)) : null,
+             bottone(S.recenti.has(p.id) ? 'Annulla' : p.stato === 'scartato' ? 'Recupera' : 'Cambia idea', '', () => decidi(p.id, 'da_vedere'))]));
+      sez.dataset.id = p.id;
+      main.append(sez);
+    }
   },
 
   programma(main) {
