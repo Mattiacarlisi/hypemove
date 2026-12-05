@@ -109,7 +109,9 @@ function piattaforme(p) {
     : p.tt_stato === 'uscito' ? { stato: 'uscito', nota: p.tt_il ? 'Uscito ' + dataBreve(p.tt_il) : 'Uscito', link: p.tt_permalink }
     : p.tt_stato === 'errore' ? { stato: 'errore', nota: p.tt_errore || 'Non è uscito' }
     : p.tt_stato === 'in_corso' ? { stato: 'corso', nota: 'Sta uscendo' }
-    : !ttCollegato() ? { stato: 'attesa', nota: 'In attesa del collegamento TikTok' }
+    : !ttCollegato() ? { stato: 'attesa', nota: 'TikTok da collegare' }
+    : fuori && p.pubblicato_il && S.tt.pubblica_dal && p.pubblicato_il < S.tt.pubblica_dal ? { stato: 'escluso', nota: 'Uscito prima del collegamento TikTok' }
+    : !S.tt.prefisso_ok ? { stato: 'attesa', nota: 'TikTok deve ancora verificare la cartella dei file' }
     : { stato: 'attesa', nota: fuori ? 'Esce entro pochi minuti' : 'Esce quando è sul profilo Instagram' };
   return [{ k: 'ig', ...ig }, { k: 'fb', ...fb }, { k: 'tt', ...tt }];
 }
@@ -611,12 +613,25 @@ function vObiettiviTikTok(main) {
   box.append(el('article', { className: 'grande' }, el('h3', { textContent: 'Primi avvii da TikTok al mese' }), el('div', { className: 'so-num' }, num(ult?.avvii ?? null)), el('p', { textContent: 'Dal link in bio, questo mese' + (prec ? ', il mese scorso ' + prec.avvii : '') })));
   const pubbl = S.posts.filter((p) => p.tt_stato === 'uscito').length;
   box.append(el('article', {}, el('h3', { textContent: 'Post usciti su TikTok' }), el('div', { className: 'so-num' }, num(pubbl)), el('p', { textContent: ttCollegato() ? 'Escono dopo Instagram' : 'In attesa del collegamento TikTok' })));
-  for (const t of ['Visite al profilo al mese', 'Visualizzazioni a post (mediana)', 'Condivisioni a post «Sono io»', 'Follower']) box.append(el('article', { className: 'spento' }, el('h3', { textContent: t }), el('div', { className: 'so-num' }, '–'), el('p', { textContent: 'In attesa del collegamento TikTok' })));
+  for (const t of ['Visite al profilo al mese', 'Visualizzazioni a post (mediana)', 'Condivisioni a post «Sono io»', 'Follower']) box.append(el('article', { className: 'spento' }, el('h3', { textContent: t }), el('div', { className: 'so-num' }, '–'), el('p', { textContent: 'Arrivano con le statistiche TikTok' })));
   main.append(box);
 }
 function vTikTok(main) {
-  if (!ttCollegato()) main.append(el('p', { className: 'so-avviso', textContent: 'In attesa del collegamento TikTok: l’app «HypeMove Social» è in revisione da TikTok. Poi si collega una volta sola.' }));
-  else main.append(el('p', { className: 'so-riga', style: 'margin-bottom:12px', textContent: '@' + (S.tt.username || 'hypemove.app') + ', collegato dal ' + leggibile(giorno(S.tt.collegato_il), { day: 'numeric', month: 'long' }) }));
+  if (!ttCollegato()) main.append(el('section', { className: 'so-box', style: 'margin-bottom:14px' }, el('strong', { style: 'font-size:16px', textContent: 'Collega TikTok' }), bottone('Collega TikTok', 'pri', collegaTikTok), el('p', { className: 'so-riga', textContent: 'Una volta sola: TikTok chiede il permesso, premi Continua. Da lì escono anche su TikTok i post che escono su Instagram.' })));
+  else {
+    main.append(el('p', { className: 'so-riga', style: 'margin-bottom:12px', textContent: '@' + (S.tt.username || 'hypemove.app') + ', collegato dal ' + leggibile(giorno(S.tt.collegato_il), { day: 'numeric', month: 'long' }) }));
+    if (S.tt.ultimo_errore) main.append(el('p', { className: 'so-avviso', textContent: S.tt.ultimo_errore }));
+    if (!S.tt.prefisso_ok) {
+      const b = bottone('Verifica di nuovo', 'pri', async () => {
+        b.disabled = true; b.textContent = 'Verifico…';
+        const { data, error } = await sb.functions.invoke('social-tiktok', { body: { azione: 'verifica' } });
+        let msg = data?.errore; if (error) { try { msg = (await error.context.json()).errore; } catch (e) { msg = 'Non riesco a verificare. Riprova.'; } }
+        if (msg) toast(msg, false); else toast('Cartella verificata');
+        await carica().catch(() => {}); disegna();
+      });
+      main.append(el('section', { className: 'so-box', style: 'margin-bottom:14px' }, el('strong', { textContent: 'Manca la verifica della cartella dei file' }), el('p', { className: 'so-riga', textContent: 'TikTok prende video e foto solo da indirizzi verificati. Finché manca, su TikTok non esce niente.' }), b));
+    }
+  }
   main.append(el('div', { className: 'so-tre so-tile quattro' }, ['Follower', 'Visualizzazioni', 'Persone raggiunte', 'Interazioni'].map((t) => el('span', {}, el('b', { className: 'so-num', textContent: '–' }), t))));
   const usciti = S.posts.filter((p) => p.tt_stato === 'uscito').sort((a, b) => a.tt_il < b.tt_il ? 1 : -1);
   main.append(el('h2', { className: 'so-h2' }, 'Post su TikTok'));
@@ -664,6 +679,13 @@ function vLink(main) {
   main.append(el('details', { style: 'margin-top:20px' }, el('summary', { className: 'so-sum', textContent: 'Tabella' }), el('div', { className: 'table-wrap' }, el('table', { className: 'so-tab' }, el('thead', {}, el('tr', {}, ['Giorno', 'Visite', 'Android', 'Primi avvii'].map((t) => el('th', { textContent: t })))), el('tbody', {}, L.giorni.slice().reverse().filter((r) => r.visite || r.android || r.avvii).map((r) => el('tr', {}, el('td', { textContent: leggibile(r.g, { day: 'numeric', month: 'short' }) }), [r.visite, r.android, r.avvii].map((v) => el('td', { textContent: v })))))))));
 }
 
+// TikTok: stesso codice usa e getta di Instagram come «state»; il ritorno è hypemove.app/internal/tiktok/.
+const TT_PERMESSI = 'user.info.basic,user.info.username,user.info.stats,user.info.profile,user.account.type,user.insights,video.publish,video.upload,video.list,video.insights';
+async function collegaTikTok() {
+  const { data, error } = await sb.rpc('social_oauth_apri');
+  if (error || !data) { toast('Non riesco a partire. Riprova.', false); return; }
+  location.assign('https://www.tiktok.com/v2/auth/authorize?' + new URLSearchParams({ client_key: '7713161943887904774', scope: TT_PERMESSI, response_type: 'code', redirect_uri: 'https://hypemove.app/internal/tiktok/', state: data, disable_auto_auth: '1' }));
+}
 const META_PERMESSI = 'instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_insights,instagram_manage_messages,pages_show_list,pages_read_engagement,business_management';
 // Si apre nella stessa scheda: dal telefono i popup vengono bloccati.
 async function collegaConFacebook() {

@@ -62,7 +62,7 @@ const FX = {
       { id: 'foll', ordine: 4, nome: 'Follower', unita: null, obiettivo: 550, valore: null, automatico: true },
     ],
     social_instagram: [{ id: 1, collegato_il: ISO('2026-11-25T19:16:00Z'), aggiornato_il: ISO('2026-11-26T17:00:00Z'), username: 'hypemove.app', auto: true, risposte: false, scade_il: null, ultimo_errore: null, permessi: [], mancanti: [] }],
-    social_tiktok: [{ id: 1, collegato_il: ISO('2026-11-26T18:00:00Z'), username: 'hypemove.app' }],
+    social_tiktok: [{ id: 1, collegato_il: ISO('2026-11-25T17:00:00Z'), pubblica_dal: ISO('2026-11-25T17:00:00Z'), prefisso_ok: true, username: 'hypemove.app' }],
   },
   rpc: {
     social_kpi: [{ mese: '2026-10', visite: 180, android: 40, avvii: 7, pubblicati: 0, tiktok: { visite: 0, android: 0, avvii: 0, pubblicati: 0 } }, { mese: '2026-11', visite: 210, android: 48, avvii: 6, pubblicati: 3, tiktok: { visite: 34, android: 9, avvii: 2, pubblicati: 1 } }],
