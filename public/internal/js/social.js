@@ -31,7 +31,7 @@ const storia = (p) => p.formato === 'st';
 const SETTIMANA = 13;                 // post previsti a settimana (due al giorno, uno la domenica)
 const INIZIO = '2026-11-30';
 
-const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'obiettivi', piat: 'instagram', giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
+const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'numeri', piat: 'instagram', mese: null, risul: null, giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
 try { const p = localStorage.getItem('hm_social_page'); if (PAGINE.some(([k]) => k === p)) S.page = p; } catch (e) {}
 
 // ── piccoli attrezzi ──
@@ -127,7 +127,7 @@ function iconePiattaforme(p, vivo) {
 
 // ── dati ──
 async function carica() {
-  const [p, r, i, o, k, c, l, d, pf, lt, t] = await Promise.all([
+  const [p, r, i, o, k, c, l, d, pf, lt, t, n] = await Promise.all([
     sb.from('social_posts').select('*').order('ordine'),
     sb.from('social_revisioni').select('*').order('created_at'),
     sb.from('social_idee').select('*').order('id'),
@@ -139,11 +139,12 @@ async function carica() {
     sb.rpc('social_profilo'),
     sb.rpc('social_link', { p_giorni: S.giorni, p_piattaforma: 'tiktok' }),
     sb.from('social_tiktok').select('*'),
+    sb.rpc('social_risultati'),
   ]);
   const err = [p, r, i, o].find((x) => x.error);
   if (err) throw err.error;
   // Le storie stanno in una lista a parte: così Post, Programma, Profilo e Oggi non le vedono mai come post del feed.
-  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, caricato: true });
+  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, risul: n.error ? null : n.data, caricato: true });
 }
 // Ogni scrittura: prima il server, poi la pagina si ridisegna con quello che il server ha davvero.
 let occupato = false;
@@ -545,15 +546,16 @@ const VISTE = {
   risultati(main) {
     main.append(testa('Risultati'));
     // In cima la piattaforma: si sceglie qui e tutta la pagina mostra solo i suoi numeri.
-    // Il numero sotto si vede anche su quella non scelta, così il confronto c'è già.
-    const ult = S.kpi?.at(-1);
-    main.append(el('div', { className: 'so-sel', role: 'group', aria: { label: 'Piattaforma' } }, [['instagram', 'ig', ult?.avvii], ['tiktok', 'tt', ult?.tiktok?.avvii]].map(([k, l, n]) =>
-      el('button', { type: 'button', className: 'so-sel-b', aria: { pressed: String(S.piat === k) }, on: { click: () => { S.piat = k; if (!TABS[k][S.ris]) S.ris = 'obiettivi'; disegna(); } } },
-        el('span', { className: 'so-sel-n' }, logo(l, 22), el('b', { textContent: NOMI[l] })), el('span', { className: 'so-sel-v' }, el('b', { className: 'so-num', textContent: num(n ?? null) }), el('small', { textContent: 'primi avvii questo mese' }))))));
+    const fol = S.risul?.follower ?? S.ig?.account?.follower ?? null;
+    main.append(el('div', { className: 'so-sel', role: 'group', aria: { label: 'Piattaforma' } }, [['instagram', 'ig', fol, 'follower'], ['tiktok', 'tt', null, ttCollegato() ? 'follower: arrivano con le statistiche' : 'da collegare']].map(([k, l, n, sotto]) =>
+      el('button', { type: 'button', className: 'so-sel-b', aria: { pressed: String(S.piat === k) }, on: { click: () => { S.piat = k; S.ris = k === 'tiktok' ? 'obiettivi' : 'numeri'; disegna(); } } },
+        el('span', { className: 'so-sel-n' }, logo(l, 22), el('b', { textContent: NOMI[l] })), el('span', { className: 'so-sel-v' }, el('b', { className: 'so-num', textContent: num(n) }), el('small', { textContent: sotto }))))));
     const T = TABS[S.piat];
-    if (!T[S.ris]) S.ris = 'obiettivi';
-    main.append(el('div', { className: 'so-fil seg', role: 'group', aria: { label: 'Risultati ' + NOMI[S.piat === 'tiktok' ? 'tt' : 'ig'] } }, Object.entries(T).map(([k, t]) => chip(S.ris === k, t, null, () => { S.ris = k; disegna(); }))));
-    ({ obiettivi: S.piat === 'tiktok' ? vObiettiviTikTok : vObiettivi, link: vLink, instagram: vInstagram, tiktok: vTikTok, messaggi: vMessaggi })[S.ris](main);
+    if (!T[S.ris]) S.ris = S.piat === 'tiktok' ? 'obiettivi' : 'numeri';
+    // TikTok tiene le sue schede; Instagram è una pagina sola, il resto si apre dal fondo e torna con «‹ Tutti i numeri».
+    if (S.piat === 'tiktok') main.append(el('div', { className: 'so-fil seg', role: 'group', aria: { label: 'Risultati TikTok' } }, Object.entries(T).map(([k, t]) => chip(S.ris === k, t, null, () => { S.ris = k; disegna(); }))));
+    else if (S.ris !== 'numeri') main.append(el('div', { className: 'ris-torna' }, el('button', { type: 'button', className: 'so-b', textContent: '‹ Tutti i numeri', on: { click: () => { S.ris = 'numeri'; disegna(); } } }), el('b', { textContent: T[S.ris] })));
+    ({ numeri: vNumeri, obiettivi: S.piat === 'tiktok' ? vObiettiviTikTok : vObiettivi, link: vLink, instagram: vInstagram, tiktok: vTikTok, messaggi: vMessaggi })[S.ris](main);
   },
 
   idee(main) {
@@ -603,9 +605,159 @@ function vProfilo(main) {
 
 // ── risultati ──
 const TABS = {
-  instagram: { obiettivi: 'Obiettivi', link: 'Link in bio', instagram: 'Instagram', messaggi: 'Messaggi' },
+  instagram: { numeri: 'Numeri', link: 'Link in bio giorno per giorno', instagram: 'Collegamento con Instagram', messaggi: 'Messaggi del Tribunale', obiettivi: 'Obiettivi fino al 28 febbraio' },
   tiktok: { obiettivi: 'Obiettivi', link: 'Link in bio', tiktok: 'TikTok' },
 };
+
+// Instagram mese per mese (social_risultati): tre domande, ogni scheda = numero del mese, confronto a parole,
+// da gennaio, un anno fa e 13 barre col mese scelto acceso. Si apre sull'ultimo mese finito.
+// Approvata il 05/12 come dashboard (artifact 4mM7XgCb…); qui con i colori del pannello.
+const MESI_IT = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const fmtN = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
+const cifra = (n) => n == null ? '–' : fmtN.format(n);
+const nomeMese = (m) => MESI_IT[+m.slice(5, 7) - 1];
+const meseAnno = (m) => nomeMese(m) + ' ' + m.slice(0, 4);
+const maiusc = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const valMese = (r, k) => r == null ? null : k === 'pubblicati' ? r.reel + r.caroselli + r.foto : r[k];
+// Mese scelto contro quello prima: «16 volte» da 2× in su, sotto la percentuale.
+function contro(M, i, k) {
+  const v = valMese(M[i], k), q = valMese(M[i - 1], k), rap = v != null && q > 0 ? v / q : null, anno = M[i].mese.slice(0, 4);
+  const da = M.filter((x, j) => j <= i && x.mese.startsWith(anno)).map((x) => valMese(x, k)).filter((x) => x != null);
+  return { v, q, volte: rap != null && rap >= 2 ? (rap >= 10 ? Math.round(rap) : Math.round(rap * 10) / 10) : null, varia: rap != null ? Math.round((rap - 1) * 100) : null, daGennaio: da.length ? da.reduce((a, b) => a + b, 0) : null };
+}
+const COL = { reel: '#8b7cf6', caroselli: '#0891b2', foto: '#e0457b', prove: '#3a3a52', spento: '#33334a', acceso: '#8b7cf6' };
+
+// 13 barre (una per mese) fino al mese scelto. Passando o toccando si legge il mese sotto; un clic sceglie quel mese.
+// Il numero sopra la barra accesa è «quanto» (di base la somma delle serie: per i post, le prove restano fuori).
+function barreMesi(M, serie, dire, titolo, quanto) {
+  const i = M.findIndex((r) => r.mese === S.mese), righe = M.slice(Math.max(0, i - 12), i + 1);
+  const tot = (r) => serie.reduce((a, s) => a + (r[s.k] || 0), 0), max = Math.max(1, ...righe.map(tot));
+  const base = meseAnno(S.mese) + ': ' + dire(M[i]), nota = el('span', { className: 'ris-nota', role: 'status', textContent: base });
+  const box = el('div', { className: 'ris-barre', tabIndex: 0, aria: { label: titolo + ', ultimi ' + righe.length + ' mesi. ' + base } }, righe.map((r) => {
+    const on = r.mese === S.mese, col = el('div', { className: on ? 'on' : '' });
+    const q = quanto ? quanto(r) : tot(r); if (on && q > 0) col.append(el('span', { className: 'ris-val', textContent: cifra(q) }));
+    for (const s of serie) { const v = r[s.k]; if (!v) continue; const b = el('i', {}); b.style.height = Math.max(2, v / max * 100) + '%'; b.style.background = s.colore(on); col.append(b); }
+    return col;
+  }));
+  const asse = el('div', { className: 'ris-asse', aria: { hidden: 'true' } }, righe.map((r) => el('span', { className: r.mese === S.mese ? 'on' : '', textContent: nomeMese(r.mese).charAt(0).toUpperCase() })));
+  let sel = -1;
+  const mostra = (j) => { sel = j; nota.textContent = j < 0 ? base : meseAnno(righe[j].mese) + ': ' + dire(righe[j]); [...box.children].forEach((c, n) => c.classList.toggle('su', n === j)); };
+  const dove = (e) => { const b = box.getBoundingClientRect(); return Math.max(0, Math.min(righe.length - 1, Math.floor((e.clientX - b.left) / b.width * righe.length))); };
+  box.addEventListener('pointermove', (e) => mostra(dove(e)));
+  box.addEventListener('pointerleave', () => mostra(-1)); box.addEventListener('blur', () => mostra(-1));
+  box.addEventListener('click', (e) => { const r = righe[dove(e)]; if (r.mese !== S.mese) { S.mese = r.mese; disegna(); } });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); mostra(Math.max(0, Math.min(righe.length - 1, (sel < 0 ? righe.length - 1 : sel) + (e.key === 'ArrowRight' ? 1 : -1)))); }
+    else if (e.key === 'Enter' && sel >= 0 && righe[sel].mese !== S.mese) { S.mese = righe[sel].mese; disegna(); }
+  });
+  return el('div', { className: 'ris-graf' }, box, asse, nota);
+}
+
+function vNumeri(main) {
+  if (!collegato() || scaduto()) main.append(el('button', { type: 'button', className: 'so-avviso so-avb', on: { click: () => { S.ris = 'instagram'; disegna(); } } }, scaduto() ? 'Il collegamento con Instagram è scaduto: i numeri sono fermi. Rinnovalo ›' : 'Instagram da collegare ›'));
+  else if (S.conn?.ultimo_errore) main.append(el('p', { className: 'so-avviso', textContent: 'Instagram non si aggiorna: ' + S.conn.ultimo_errore }));
+  const R = S.risul;
+  if (!R?.mesi?.length || R.mesi.length < 3) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); altro(main); return; }
+  const M = R.mesi, n = M.length, ultimo = M[n - 1].mese;
+  if (!M.some((r) => r.mese === S.mese)) S.mese = M[n - 2].mese;
+  const i = M.findIndex((r) => r.mese === S.mese), r = M[i], parz = S.mese === ultimo, prima = i > 0 ? nomeMese(M[i - 1].mese) : null;
+  const quando = meseAnno(S.mese) + (parz ? ', finora' : '');
+
+  // Mese da guardare: dal primo con post veri (settembre 2025) a oggi.
+  const scegli = el('select', { className: 'so-in', aria: { label: 'Mese da guardare' }, on: { change: () => { S.mese = scegli.value; disegna(); } } },
+    M.slice().reverse().filter((x) => x.mese >= '2025-09').map((x) => el('option', { value: x.mese, textContent: maiusc(meseAnno(x.mese)) + (x.mese === ultimo ? ' (finora)' : '') })));
+  scegli.value = S.mese;
+  main.append(el('label', { className: 'ris-mese' }, el('span', { textContent: 'Mese' }), scegli));
+
+  // La frase in cima: sempre l'ultimo mese finito contro quello prima, qualunque mese sia scelto.
+  const a = M[n - 2], b = M[n - 3], ra = (k) => [a[k], b[k]];
+  const [va, vb] = ra('viste'), rap = vb > 0 ? va / vb : null;
+  const vistePrima = rap != null && rap >= 2 ? [', ', el('b', { className: 'su', textContent: cifra(rap >= 10 ? Math.round(rap) : Math.round(rap * 10) / 10) }), ' volte ' + nomeMese(b.mese)]
+    : rap != null ? [', il ' + Math.abs(Math.round((rap - 1) * 100)) + '%' + (rap >= 1 ? ' in più di ' : ' in meno di ') + nomeMese(b.mese)] : [' (a ' + nomeMese(b.mese) + ' ' + cifra(vb) + ')'];
+  const daA = (k, f) => { const [x, y] = ra(k), verbo = x > y ? (f ? 'sono salite' : 'sono saliti') : x < y ? (f ? 'sono scese' : 'sono scesi') : (f ? 'sono rimaste' : 'sono rimasti'); return x === y ? [verbo + ' ', el('b', { textContent: cifra(x) })] : [verbo + ' da ', el('b', { textContent: cifra(y) }), ' a ', el('b', { className: x > y ? 'su' : 'giu', textContent: cifra(x) })]; };
+  main.append(el('p', { className: 'ris-lead' }, 'A ' + nomeMese(a.mese) + ' i post hanno fatto ', el('b', { textContent: cifra(va) }), ' visualizzazioni', vistePrima, '. Le visite al link in bio ', daA('bio_visite', true), ', i primi avvii dell’app ', daA('bio_avvii', false), '.'));
+
+  const confronto = (k) => {
+    const c = contro(M, i, k), righe = [], segno = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '%';
+    if (k === 'follower_nuovi') righe.push(el('div', {}, c.v == null ? 'nuovi a ' + nomeMese(S.mese) + ': non salvati' : [el('b', { className: 'su', textContent: '+' + cifra(c.v) }), ' nuovi a ' + nomeMese(S.mese) + (parz ? ', finora' : '')], c.q != null ? ' · +' + cifra(c.q) + ' a ' + prima : null));
+    else if (c.v == null) righe.push(el('div', { textContent: 'non salvato per questo mese' }));
+    else if (parz) righe.push(el('div', {}, 'in ' + new Date().getDate() + ' giorni · ' + prima + ' intero: ', el('b', { textContent: cifra(c.q) })));
+    else if (c.volte != null) righe.push(el('div', {}, el('b', { className: 'su', textContent: cifra(c.volte) }), ' volte ' + prima + ' (' + cifra(c.q) + ')'));
+    else if (c.varia != null) righe.push(el('div', {}, el('b', { className: c.varia > 0 ? 'su' : c.varia < 0 ? 'giu' : '', textContent: segno(c.varia) }), ' rispetto a ' + prima + ' (' + cifra(c.q) + ')'));
+    else if (prima) righe.push(el('div', { textContent: prima + ': ' + cifra(c.q ?? 0) }));
+    if (k !== 'follower_nuovi' && c.daGennaio != null) righe.push(el('small', { textContent: 'Da gennaio ' + S.mese.slice(0, 4) + ': ' + cifra(c.daGennaio) }));
+    const fa = M.find((x) => x.mese === (+S.mese.slice(0, 4) - 1) + S.mese.slice(4));
+    if (fa && k !== 'follower_nuovi' && !k.startsWith('bio_') && valMese(fa, k) != null) righe.push(el('small', { textContent: 'Un anno fa, ' + meseAnno(fa.mese) + ': ' + cifra(valMese(fa, k)) }));
+    if (k === 'viste' && r.viste_con_pubblicita != null) righe.push(el('small', { textContent: 'Con le pubblicità l’account ne ha fatte ' + cifra(r.viste_con_pubblicita) }));
+    return el('div', { className: 'ris-cmp' }, righe);
+  };
+  const scheda = (titolo, desc, numero, k, grafico, ...dopo) => el('article', { className: 'ris-card' }, el('h3', { textContent: titolo }), el('p', { className: 'ris-desc', textContent: desc }), el('div', { className: 'ris-num', textContent: cifra(numero) }), confronto(k), grafico, dopo);
+  const semplice = (k, titolo) => barreMesi(M, [{ k, colore: (on) => on ? COL.acceso : COL.spento }], (x) => x[k] == null ? 'non salvato' : cifra(x[k]), titolo);
+  const domanda = (t) => el('h2', { className: 'ris-q' }, t, el('small', { textContent: quando }));
+
+  // 1. Quanta gente ci vede
+  main.append(domanda('Quanta gente ci vede'), el('div', { className: 'ris-griglia' },
+    scheda('Follower', 'persone che ci seguono oggi', R.follower, 'follower_nuovi', semplice('follower_nuovi', 'Nuovi follower per mese'), el('p', { className: 'ris-pie', textContent: 'Barre: nuovi follower al mese, salvati dal 26 ottobre 2026.' })),
+    scheda('Visualizzazioni', 'dei post usciti nel mese, prove comprese', r.viste, 'viste', semplice('viste', 'Visualizzazioni per mese')),
+    scheda('Post pubblicati', 'sul profilo: Reel, caroselli e foto', valMese(r, 'pubblicati'), 'pubblicati',
+      barreMesi(M, ['reel', 'caroselli', 'foto', 'prove'].map((k) => ({ k, colore: () => COL[k] })), (x) => 'Reel ' + x.reel + ' · caroselli ' + x.caroselli + ' · foto ' + x.foto + ' · prove ' + x.prove, 'Post pubblicati per tipo', (x) => valMese(x, 'pubblicati')),
+      el('div', { className: 'ris-leg' }, [['reel', 'Reel'], ['caroselli', 'Caroselli'], ['foto', 'Foto'], ['prove', 'Prove (solo a chi non ci segue)']].map(([k, t]) => el('span', {}, el('i', { style: 'background:' + COL[k] }), t + ' ', el('b', { textContent: cifra(r[k]) })))))));
+  main.append(el('p', { className: 'ris-pie', textContent: 'Visite al profilo: non ancora disponibili, Instagram non le passa al nostro import.' }));
+
+  // 2. Quanto piacciono i contenuti
+  main.append(domanda('Quanto piacciono i contenuti'), el('div', { className: 'ris-griglia' },
+    scheda('Condivisioni', 'volte che i post del mese sono stati mandati ad altri', r.condivisioni, 'condivisioni', semplice('condivisioni', 'Condivisioni per mese')),
+    scheda('Salvataggi', 'volte che i post del mese sono stati salvati', r.salvataggi, 'salvataggi', semplice('salvataggi', 'Salvataggi per mese')),
+    scheda('Commenti', 'scritti nel mese da altri, senza le nostre risposte', r.commenti, 'commenti', semplice('commenti', 'Commenti per mese'))));
+  main.append(tabellaContenuti(R.contenuti || []));
+
+  // 3. Quanti arrivano all'app
+  const tutto = M.reduce((t, x) => ({ visite: t.visite + x.bio_visite, android: t.android + x.bio_android, avvii: t.avvii + x.bio_avvii }), { visite: 0, android: 0, avvii: 0 });
+  const pc = (x, y) => y ? Math.round(x / y * 100) + '%' : null;
+  const passo = (t, v, sotto, colore) => el('li', {}, el('div', {}, el('span', { textContent: t }), el('b', { textContent: cifra(v) })), el('div', { className: 'so-bar' }, el('i', { style: 'width:' + (r.bio_visite ? Math.max(1, v / r.bio_visite * 100) : 0) + '%;background:' + colore })), sotto ? el('small', { textContent: sotto }) : null);
+  main.append(domanda('Quanti arrivano all’app'), el('div', { className: 'ris-griglia' },
+    scheda('Visite al link in bio', 'aperture di hypemove.app/link arrivate da Instagram', r.bio_visite, 'bio_visite', semplice('bio_visite', 'Visite al link in bio per mese')),
+    scheda('Primi avvii dell’app', 'chi ha scaricato l’app dal link in bio e l’ha aperta (solo Android)', r.bio_avvii, 'bio_avvii', semplice('bio_avvii', 'Primi avvii per mese')),
+    el('article', { className: 'ris-card' }, el('h3', { textContent: 'Dal link in bio all’app' }), el('p', { className: 'ris-desc', textContent: 'A ' + quando + '. Le percentuali sono sul passo prima.' }),
+      r.bio_visite ? el('ol', { className: 'ris-imb' },
+        passo('Visite alla pagina', r.bio_visite, null, COL.acceso),
+        passo('Tocchi su «Scarica per Android»', r.bio_android, pc(r.bio_android, r.bio_visite) && pc(r.bio_android, r.bio_visite) + ' delle visite', COL.acceso),
+        passo('Primi avvii dell’app', r.bio_avvii, pc(r.bio_avvii, r.bio_android) && pc(r.bio_avvii, r.bio_android) + ' dei tocchi su Android', 'var(--mattia)'),
+        passo('Tocchi su «iPhone»', r.bio_iphone, pc(r.bio_iphone, r.bio_visite) && pc(r.bio_iphone, r.bio_visite) + ' delle visite', COL.prove)) : el('p', { className: 'ris-pie', textContent: 'Nessuna visita in questo mese.' }),
+      el('p', { className: 'ris-pie', textContent: 'Dal 10 ottobre 2026: ' + cifra(tutto.visite) + ' visite, ' + cifra(tutto.android) + ' tocchi su Android, ' + cifra(tutto.avvii) + ' primi avvii.' }))));
+
+  main.append(el('details', { className: 'ris-manca' }, el('summary', { textContent: 'Cosa manca nei dati' }), el('ul', {}, [
+    'Visite al profilo: Instagram non le passa ancora al nostro import.',
+    'Follower mese per mese: Instagram conserva solo gli ultimi 30 giorni, li salviamo noi dal 26 ottobre 2026.',
+    'Primi avvii: contano solo Android. Il link iPhone porta a TestFlight, che non dice da dove arrivi la persona.',
+    'Visualizzazioni: sono quelle dei nostri post. Quelle delle pubblicità sono a parte, scritte sotto la scheda.',
+    'Post per mese: viste, condivisioni e salvataggi contano nel mese in cui il post è uscito, anche se arrivano dopo.',
+  ].map((t) => el('li', { textContent: t })))));
+  altro(main);
+}
+
+// I contenuti usciti nel mese scelto, dal più visto; le prove dello stesso Reel sono già sommate dal server.
+const titoloPost = (s) => { let t = String(s || '').split(/[.?!…](?=\s|$)|\p{Extended_Pictographic}/u)[0].trim(); if (t.startsWith('«') && !t.includes('»')) t += '»'; return t.length > 70 ? t.slice(0, 70).replace(/\s+\S*$/, '') + '…' : t || 'Senza testo'; };
+function tabellaContenuti(tutti) {
+  const righe = tutti.filter((x) => x.mese === S.mese).sort((a, b) => b.viste - a.viste), campi = ['viste', 'condivisioni', 'salvataggi', 'mi_piace', 'commenti'];
+  const box = el('article', { className: 'ris-card ris-cont' }, el('h3', { textContent: 'I contenuti usciti a ' + meseAnno(S.mese) }), el('p', { className: 'ris-desc', textContent: 'Dal più visto. Le prove dello stesso Reel sono sommate al Reel.' }));
+  if (!righe.length) { box.append(el('p', { className: 'ris-pie', textContent: 'Nessun post uscito in questo mese.' })); return box; }
+  const meglio = Object.fromEntries(campi.map((k) => [k, Math.max(...righe.map((x) => x[k]))]));
+  box.append(el('div', { className: 'table-wrap' }, el('table', { className: 'so-tab ris-tab' },
+    el('thead', {}, el('tr', {}, ['Contenuto', 'Viste', 'Condivisioni', 'Salvataggi', 'Mi piace', 'Commenti'].map((t) => el('th', { textContent: t })))),
+    el('tbody', {}, righe.map((x) => el('tr', {},
+      el('td', {}, x.link && x.link.startsWith('https://') ? el('a', { href: x.link, target: '_blank', rel: 'noopener', textContent: titoloPost(x.testo) }) : el('span', { textContent: titoloPost(x.testo) }),
+        el('small', { textContent: +x.uscito.slice(8) + ' ' + nomeMese(x.uscito) + ' · ' + x.tipo + (x.prove ? ' · ' + x.prove + (x.prove > 1 ? ' prove sommate' : ' prova sommata') : '') })),
+      campi.map((k) => el('td', { className: x[k] > 0 && x[k] === meglio[k] && righe.length > 1 ? 'meglio' : '', textContent: cifra(x[k]) }))))))));
+  return box;
+}
+
+// In fondo: le pagine che prima erano schede (collegamento, link giorno per giorno, Tribunale, obiettivi).
+function altro(main) {
+  const C = S.conn, stato = !collegato() ? 'Da collegare' : scaduto() ? 'Scaduto' : C?.aggiornato_il ? 'Aggiornato ' + leggibile(giorno(C.aggiornato_il), { day: 'numeric', month: 'short' }) + ' alle ' + ora(C.aggiornato_il) : 'Collegato';
+  main.append(el('h2', { className: 'so-h2' }, 'Altro'), el('div', { className: 'ris-altro' }, [['link', 'Ultimi ' + S.giorni + ' giorni, dove toccano'], ['instagram', stato], ['messaggi', 'Dal commento all’app'], ['obiettivi', 'Il piano dal 30 novembre']].map(([k, sotto]) =>
+    el('button', { type: 'button', on: { click: () => { S.ris = k; disegna(); window.scrollTo(0, 0); } } }, el('b', { textContent: TABS.instagram[k] }), el('span', { textContent: sotto }), el('i', { textContent: '›', aria: { hidden: 'true' } })))));
+}
 // TikTok: per ora i traguardi non esistono. Si misura quello che c'è già (primi avvii dal link in bio),
 // il resto aspetta il collegamento dell'app TikTok.
 function vObiettiviTikTok(main) {

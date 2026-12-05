@@ -65,6 +65,16 @@ const FX = {
     social_tiktok: [{ id: 1, collegato_il: ISO('2026-11-25T17:00:00Z'), pubblica_dal: ISO('2026-11-25T17:00:00Z'), prefisso_ok: true, username: 'hypemove.app' }],
   },
   rpc: {
+    // Risultati di Instagram mese per mese, da giugno 2025 al mese in corso (come il server): numeri inventati.
+    social_risultati: (() => {
+      const mesi = [], ora = new Date(); for (let d = new Date(Date.UTC(2025, 5, 1)); d <= ora; d.setUTCMonth(d.getUTCMonth() + 1)) mesi.push(d.toISOString().slice(0, 7));
+      const righe = mesi.map((mese, i) => { const k = Math.max(0, i - 14); return { mese, viste: k * k * 900 + (i % 3) * 40, viste_con_pubblicita: k ? k * 9000 : null, condivisioni: k * 6, salvataggi: k * 9, mi_piace: k * 40, commenti: k, reel: k ? 3 + k : 0, caroselli: k % 2, foto: i % 4 === 0 ? 1 : 0, prove: k * 2, follower_nuovi: k ? 10 + k * 5 : null, follower_fine_mese: k ? 400 + k * 15 : null, bio_visite: k * 30, bio_android: k * 11, bio_iphone: k, bio_avvii: k * 2 }; });
+      const m1 = mesi.at(-2), m0 = mesi.at(-1);
+      return { mesi: righe, follower: 455, contenuti: [
+        { id: 'c1', mese: m1, uscito: m1 + '-12', testo: 'Ti vedo sciupata. Frase di prova per il banco', tipo: 'Reel', prove: 2, link: 'https://www.instagram.com/p/banco1/', viste: 9000, condivisioni: 7, salvataggi: 3, mi_piace: 120, commenti: 2 },
+        { id: 'c2', mese: m1, uscito: m1 + '-20', testo: 'Crudo o cotto? Un carosello finto', tipo: 'Carosello', prove: 0, link: 'https://www.instagram.com/p/banco2/', viste: 1200, condivisioni: 1, salvataggi: 9, mi_piace: 30, commenti: 0 },
+        { id: 'c3', mese: m0, uscito: m0 + '-02', testo: 'Una foto di casa', tipo: 'Foto', prove: 0, link: null, viste: 34, condivisioni: 0, salvataggi: 1, mi_piace: 1, commenti: 0 }] };
+    })(),
     social_kpi: [{ mese: '2026-10', visite: 180, android: 40, avvii: 7, pubblicati: 0, tiktok: { visite: 0, android: 0, avvii: 0, pubblicati: 0 } }, { mese: '2026-11', visite: 210, android: 48, avvii: 6, pubblicati: 3, tiktok: { visite: 34, android: 9, avvii: 2, pubblicati: 1 } }],
     social_link: { instagram: link(2), tiktok: link(0.6) },
     social_instagram_dati: { account: { follower: 445 }, giorni30: { views: 9120, reach: 6400, total_interactions: 310 }, media: [], obiettivi: { views: { v: 329, n: 3 } }, messaggi: { commenti: 0, risposte: 0, privati: 0, saltati: 0, errori: 0 }, pena: { aperta: 0, iniziata: 0, finita: 0, android: 0, denunce: 0 } },
@@ -192,6 +202,22 @@ await pausa(600);
 // 5. risultati
 await sotto('7 · Results: Instagram and TikTok are measured separately, side by side.');
 await tocca(page.locator('aside .nav-item', { hasText: 'Risultati' }), 2200);
+// Instagram: una pagina sola, aperta sull'ultimo mese finito, tre domande.
+const qs = await page.locator('.ris-q').allInnerTexts();
+verifica('tre domande nei risultati', qs.length === 3 && qs[0].startsWith('Quanta gente ci vede'));
+verifica('si apre sull’ultimo mese finito', !qs[0].includes('finora'));
+verifica('frase in cima con le visualizzazioni', (await page.locator('.ris-lead').innerText()).includes('visualizzazioni'));
+verifica('otto schede e la tabella dei contenuti', (await page.locator('.ris-card').count()) === 10 && (await page.locator('.ris-tab tbody tr').count()) === 2);
+verifica('13 barre per scheda', (await page.locator('.ris-card').first().locator('.ris-barre > div').count()) === 13);
+const sceltaMese = page.locator('.ris-mese select');
+await sceltaMese.selectOption({ index: 0 });
+verifica('il mese in corso si legge «finora»', (await page.locator('.ris-q').first().innerText()).includes('finora') && (await page.locator('.ris-tab tbody tr').count()) === 1);
+await page.locator('.ris-card').nth(1).locator('.ris-barre > div').nth(11).click();
+verifica('un clic su una barra sceglie quel mese', (await sceltaMese.inputValue()) === (await page.evaluate(() => { const m = window.__FX.rpc.social_risultati.mesi; return m[m.length - 2].mese; })));
+await page.locator('.ris-altro button', { hasText: 'Link in bio giorno per giorno' }).click();
+verifica('il link giorno per giorno si apre e si torna', (await page.locator('.so-imb').count()) === 1);
+await page.locator('.ris-torna button').click();
+verifica('tornato ai numeri', (await page.locator('.ris-q').count()) === 3);
 const ttSel = page.locator('.so-sel-b').filter({ hasText: 'TikTok' });
 await tocca(ttSel, 2800);
 verifica('selettore TikTok premuto', (await ttSel.getAttribute('aria-pressed')) === 'true');
