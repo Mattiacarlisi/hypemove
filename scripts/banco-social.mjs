@@ -48,7 +48,7 @@ const posts = [
   { ...base, id: 'banco-pocotempo', ordine: 4, titolo: 'Poco tempo', tema: 'parliamone', formato: 'fr', stato: 'approvato', publish_at: ISO('2026-12-02T19:30:00Z'), tt_escluso: true, media: [{ path: 'posts/banco-pocotempo.png', type: 'image' }], didascalia: 'Quanto tempo hai davvero per te durante la settimana?' },
   // Un'evidenza: non deve mai comparire fra i post, nel programma o nel profilo.
   { ...base, id: 'storie-allenati', ordine: 0, titolo: 'Allenati', tema: 'miserve', formato: 'st', evidenza: 'allenati', copertina: 'posts/banco-st-cop.jpg', messa_il: null, tt_escluso: true, stato: 'da_vedere', didascalia: '', media: [{ path: 'posts/banco-st-1.jpg', type: 'image' }, { path: 'posts/banco-st-2.jpg', type: 'image' }] },
-  { ...base, id: 'banco-edizione', ordine: 5, titolo: 'Edizione straordinaria', tema: 'sonoio', formato: 're', stato: 'pubblicato', pubblicato_il: ISO('2026-11-25T18:00:00Z'), ig_media_id: '1800000000000000', permalink: 'https://www.instagram.com/reel/BANCO0000/', tt_stato: 'uscito', tt_il: ISO('2026-11-25T18:05:00Z'), tt_permalink: 'https://www.tiktok.com/@hypemove.app/video/7400000000000000000', media: [{ path: 'posts/banco-edizione.mp4', type: 'video' }], didascalia: 'Ultim’ora dal divano.' },
+  { ...base, id: 'banco-edizione', ordine: 5, titolo: 'Edizione straordinaria', tema: 'sonoio', formato: 're', stato: 'pubblicato', pubblicato_il: ISO('2026-11-25T18:00:00Z'), ig_media_id: '1800000000000000', permalink: 'https://www.instagram.com/reel/BANCO0000/', tt_stato: 'uscito', tt_il: ISO('2026-11-25T18:05:00Z'), tt_permalink: 'https://www.tiktok.com/@hypemove.app/video/7400000000000000000', tt_post_id: '7400000000000000000', media: [{ path: 'posts/banco-edizione.mp4', type: 'video' }], didascalia: 'Ultim’ora dal divano.' },
 ];
 const giorni = (f) => Array.from({ length: 30 }, (_, i) => { const d = new Date(Date.UTC(2026, 9, 28 + i)); return { g: d.toISOString().slice(0, 10), ...f(i) }; });
 const link = (k) => { const gg = giorni((i) => ({ visite: Math.round(k * (3 + (i * 7) % 5)), android: Math.round(k * ((i * 3) % 3)), avvii: (i * 5) % 9 === 0 ? 1 : 0 })); const s = (c) => gg.reduce((n, r) => n + r[c], 0); return { da: gg[0].g, a: gg.at(-1).g, dal_primo: '2026-10-10', giorni: gg, ora: { visite: s('visite'), android: s('android'), avvii: s('avvii') }, prima: { visite: Math.round(s('visite') * 0.8), android: Math.round(s('android') * 0.7), avvii: 2 }, prima_intero: true, destinazioni: [{ link: 'android', n: s('android') }, { link: 'iphone', n: Math.round(s('android') / 3) }] }; };
@@ -77,6 +77,11 @@ const FX = {
     })(),
     social_kpi: [{ mese: '2026-10', visite: 180, android: 40, avvii: 7, pubblicati: 0, tiktok: { visite: 0, android: 0, avvii: 0, pubblicati: 0 } }, { mese: '2026-11', visite: 210, android: 48, avvii: 6, pubblicati: 3, tiktok: { visite: 34, android: 9, avvii: 2, pubblicati: 1 } }],
     social_link: { instagram: link(2), tiktok: link(0.6) },
+    social_tiktok_dati: { account: { follower: 238, mi_piace: 1009, video: 56, business: false, il: ISO('2026-12-06T11:00:00Z') },
+      giorni30: { visualizzazioni: 640, visite: 9, mi_piace: 31, condivisioni: 0, commenti: 0, click_bio: 0, nuovi: 1, persi: 2, giorni: 30 },
+      mesi: [{ mese: '2026-11', visite: 6, visualizzazioni: 520, click_bio: 0, giorni: 30 }, { mese: new Date().toISOString().slice(0, 7), visite: 3, visualizzazioni: 120, click_bio: 0, giorni: 5 }],
+      obiettivi: { views: { v: 411, n: 1 }, cond: { v: 0, n: 1 } },
+      media: [{ id: '7400000000000000000', quando: ISO('2026-11-25T18:05:00Z'), testo: 'Ultim’ora dal divano.', link: 'https://www.tiktok.com/@hypemove.app/video/7400000000000000000', viste: 411, mi_piace: 8, commenti: 0, condivisioni: 0 }] },
     social_instagram_dati: { account: { follower: 445 }, giorni30: { views: 9120, reach: 6400, total_interactions: 310 }, media: [], obiettivi: { views: { v: 329, n: 3 } }, messaggi: { commenti: 0, risposte: 0, privati: 0, saltati: 0, errori: 0 }, pena: { aperta: 0, iniziata: 0, finita: 0, android: 0, denunce: 0 } },
     // Uscite lette dall'import nella settimana che il calendario apre: una prova, una prova condivisa con tutti dall'app,
     // un Reel caricato a mano, e il post del pannello già abbinato (non deve comparire due volte).
@@ -223,6 +228,8 @@ await tocca(ttSel, 2800);
 verifica('selettore TikTok premuto', (await ttSel.getAttribute('aria-pressed')) === 'true');
 await tocca(page.locator('.so-chip', { hasText: 'TikTok' }), 3000);
 verifica('post TikTok elencati', (await page.locator('.so-righe li').count()) >= 1);
+verifica('visualizzazioni del post TikTok accanto al titolo', (await page.locator('.so-righe').innerText()).includes('Edizione straordinaria · 411 visualizzazioni'));
+verifica('follower TikTok nel selettore', (await ttSel.innerText()).includes('238'));
 await tocca(page.locator('.so-chip', { hasText: 'Link in bio' }), 3000);
 await sotto('We only publish to and read data from our own TikTok account.');
 await pausa(3500);

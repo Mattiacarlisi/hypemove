@@ -31,7 +31,7 @@ const storia = (p) => p.formato === 'st';
 const SETTIMANA = 13;                 // post previsti a settimana (due al giorno, uno la domenica)
 const INIZIO = '2026-11-30';
 
-const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'numeri', piat: 'instagram', mese: null, risul: null, giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
+const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'numeri', piat: 'instagram', mese: null, risul: null, giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ttd: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
 try { const p = localStorage.getItem('hm_social_page'); if (PAGINE.some(([k]) => k === p)) S.page = p; } catch (e) {}
 
 // ── piccoli attrezzi ──
@@ -127,7 +127,7 @@ function iconePiattaforme(p, vivo) {
 
 // ── dati ──
 async function carica() {
-  const [p, r, i, o, k, c, l, d, pf, lt, t, n] = await Promise.all([
+  const [p, r, i, o, k, c, l, d, pf, lt, t, n, td] = await Promise.all([
     sb.from('social_posts').select('*').order('ordine'),
     sb.from('social_revisioni').select('*').order('created_at'),
     sb.from('social_idee').select('*').order('id'),
@@ -140,11 +140,12 @@ async function carica() {
     sb.rpc('social_link', { p_giorni: S.giorni, p_piattaforma: 'tiktok' }),
     sb.from('social_tiktok').select('*'),
     sb.rpc('social_risultati'),
+    sb.rpc('social_tiktok_dati'),
   ]);
   const err = [p, r, i, o].find((x) => x.error);
   if (err) throw err.error;
   // Le storie stanno in una lista a parte: così Post, Programma, Profilo e Oggi non le vedono mai come post del feed.
-  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, risul: n.error ? null : n.data, caricato: true });
+  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, risul: n.error ? null : n.data, ttd: td.error ? null : td.data, caricato: true });
 }
 // Ogni scrittura: prima il server, poi la pagina si ridisegna con quello che il server ha davvero.
 let occupato = false;
@@ -547,7 +548,7 @@ const VISTE = {
     main.append(testa('Risultati'));
     // In cima la piattaforma: si sceglie qui e tutta la pagina mostra solo i suoi numeri.
     const fol = S.risul?.follower ?? S.ig?.account?.follower ?? null;
-    main.append(el('div', { className: 'so-sel', role: 'group', aria: { label: 'Piattaforma' } }, [['instagram', 'ig', fol, 'follower'], ['tiktok', 'tt', null, ttCollegato() ? 'follower: arrivano con le statistiche' : 'da collegare']].map(([k, l, n, sotto]) =>
+    main.append(el('div', { className: 'so-sel', role: 'group', aria: { label: 'Piattaforma' } }, [['instagram', 'ig', fol, 'follower'], ['tiktok', 'tt', S.ttd?.account?.follower ?? null, ttCollegato() ? 'follower' : 'da collegare']].map(([k, l, n, sotto]) =>
       el('button', { type: 'button', className: 'so-sel-b', aria: { pressed: String(S.piat === k) }, on: { click: () => { S.piat = k; S.ris = k === 'tiktok' ? 'obiettivi' : 'numeri'; disegna(); } } },
         el('span', { className: 'so-sel-n' }, logo(l, 22), el('b', { textContent: NOMI[l] })), el('span', { className: 'so-sel-v' }, el('b', { className: 'so-num', textContent: num(n) }), el('small', { textContent: sotto }))))));
     const T = TABS[S.piat];
@@ -758,14 +759,22 @@ function altro(main) {
   main.append(el('h2', { className: 'so-h2' }, 'Altro'), el('div', { className: 'ris-altro' }, [['link', 'Ultimi ' + S.giorni + ' giorni, dove toccano'], ['instagram', stato], ['messaggi', 'Dal commento all’app'], ['obiettivi', 'Il piano dal 30 novembre']].map(([k, sotto]) =>
     el('button', { type: 'button', on: { click: () => { S.ris = k; disegna(); window.scrollTo(0, 0); } } }, el('b', { textContent: TABS.instagram[k] }), el('span', { textContent: sotto }), el('i', { textContent: '›', aria: { hidden: 'true' } })))));
 }
-// TikTok: per ora i traguardi non esistono. Si misura quello che c'è già (primi avvii dal link in bio),
-// il resto aspetta il collegamento dell'app TikTok.
+// TikTok: niente traguardi fissati. Primi avvii dal link in bio + i numeri letti da TikTok (social_tiktok_dati,
+// import ogni ora). Le visite al profilo TikTok le dà con un giorno di ritardo: il mese conta fino a ieri.
 function vObiettiviTikTok(main) {
   const ult = S.kpi?.at(-1)?.tiktok, prec = S.kpi?.at(-2)?.tiktok, box = el('div', { className: 'so-ob' });
   box.append(el('article', { className: 'grande' }, el('h3', { textContent: 'Primi avvii da TikTok al mese' }), el('div', { className: 'so-num' }, num(ult?.avvii ?? null)), el('p', { textContent: 'Dal link in bio, questo mese' + (prec ? ', il mese scorso ' + prec.avvii : '') })));
   const pubbl = S.posts.filter((p) => p.tt_stato === 'uscito').length;
   box.append(el('article', {}, el('h3', { textContent: 'Post usciti su TikTok' }), el('div', { className: 'so-num' }, num(pubbl)), el('p', { textContent: ttCollegato() ? 'Escono dopo Instagram' : 'In attesa del collegamento TikTok' })));
-  for (const t of ['Visite al profilo al mese', 'Visualizzazioni a post (mediana)', 'Condivisioni a post «Sono io»', 'Follower']) box.append(el('article', { className: 'spento' }, el('h3', { textContent: t }), el('div', { className: 'so-num' }, '–'), el('p', { textContent: 'Arrivano con le statistiche TikTok' })));
+  const D = S.ttd, mesi = D?.mesi || [], qui = new Date().toISOString().slice(0, 7), mq = mesi.find((x) => x.mese === qui), mp = mesi.filter((x) => x.mese < qui).at(-1);
+  const ob = D?.obiettivi || {}, nPost = (x) => x.n === 1 ? '1 post' : x.n + ' post';
+  const tile = (t, v, sotto) => el('article', { className: v == null ? 'spento' : '' }, el('h3', { textContent: t }), el('div', { className: 'so-num' }, num(v)), el('p', { textContent: sotto }));
+  const muto = !ttCollegato() ? 'In attesa del collegamento TikTok' : !D?.account?.il ? 'TikTok non ha ancora risposto' : null;
+  box.append(
+    tile('Visite al profilo al mese', muto ? null : mq?.visite ?? 0, muto || 'Questo mese, fino a ieri' + (mp ? ', a ' + nomeMese(mp.mese) + ' ' + num(mp.visite) : '')),
+    tile('Visualizzazioni a post (mediana)', muto || !ob.views?.n ? null : ob.views.v, muto || (ob.views?.n ? 'Mediana di ' + nPost(ob.views) + ' usciti dal pannello' : 'Nessun post uscito dal pannello ancora')),
+    tile('Condivisioni a post «Sono io»', muto || !ob.cond?.n ? null : ob.cond.v, muto || (ob.cond?.n ? 'Media di ' + nPost(ob.cond) + ' «Sono io»' : 'Nessun «Sono io» uscito su TikTok ancora')),
+    tile('Follower', muto ? null : D.account.follower, muto || 'Letto alle ' + ora(D.account.il) + ' del ' + leggibile(giorno(D.account.il), { day: 'numeric', month: 'short' })));
   main.append(box);
 }
 function vTikTok(main) {
@@ -784,11 +793,14 @@ function vTikTok(main) {
       main.append(el('section', { className: 'so-box', style: 'margin-bottom:14px' }, el('strong', { textContent: 'Manca la verifica della cartella dei file' }), el('p', { className: 'so-riga', textContent: 'TikTok prende video e foto solo da indirizzi verificati. Finché manca, su TikTok non esce niente.' }), b));
     }
   }
-  main.append(el('div', { className: 'so-tre so-tile quattro' }, ['Follower', 'Visualizzazioni', 'Persone raggiunte', 'Interazioni'].map((t) => el('span', {}, el('b', { className: 'so-num', textContent: '–' }), t))));
+  // Ultimi 30 giorni del profilo (fino a ieri): quello che TikTok dà giorno per giorno.
+  const g30 = S.ttd?.giorni30 || {}, c30 = (k) => g30.giorni ? g30[k] ?? 0 : null;
+  main.append(el('div', { className: 'so-tre so-tile quattro' }, [['Follower', S.ttd?.account?.follower ?? null], ['Visualizzazioni in 30 giorni', c30('visualizzazioni')], ['Visite al profilo in 30 giorni', c30('visite')], ['Mi piace in 30 giorni', c30('mi_piace')]].map(([t, v]) => el('span', {}, el('b', { className: 'so-num', textContent: num(v) }), t))));
+  const viste = new Map((S.ttd?.media || []).map((m) => [m.id, m]));
   const usciti = S.posts.filter((p) => p.tt_stato === 'uscito').sort((a, b) => a.tt_il < b.tt_il ? 1 : -1);
   main.append(el('h2', { className: 'so-h2' }, 'Post su TikTok'));
   if (!usciti.length) { main.append(vuoto('Ancora niente su TikTok.')); return; }
-  main.append(el('ul', { className: 'so-righe' }, usciti.map((p) => el('li', {}, el('span', { textContent: p.titolo }), p.tt_permalink?.startsWith('https://') ? el('a', { href: p.tt_permalink, target: '_blank', rel: 'noopener', textContent: p.tt_il ? leggibile(giorno(p.tt_il), { day: 'numeric', month: 'short' }) : 'Apri' }) : el('b', { textContent: p.tt_il ? leggibile(giorno(p.tt_il), { day: 'numeric', month: 'short' }) : '' })))));
+  main.append(el('ul', { className: 'so-righe' }, usciti.map((p) => el('li', {}, el('span', { textContent: p.titolo + (viste.get(p.tt_post_id)?.viste != null ? ' · ' + num(viste.get(p.tt_post_id).viste) + ' visualizzazioni' : '') }), p.tt_permalink?.startsWith('https://') ? el('a', { href: p.tt_permalink, target: '_blank', rel: 'noopener', textContent: p.tt_il ? leggibile(giorno(p.tt_il), { day: 'numeric', month: 'short' }) : 'Apri' }) : el('b', { textContent: p.tt_il ? leggibile(giorno(p.tt_il), { day: 'numeric', month: 'short' }) : '' })))));
 }
 // Obiettivi letti dall'import di Instagram (social_instagram_dati → obiettivi): tema contato e come.
 const OB_IG = { cond: ['sonoio', 'Media'], salv: ['miserve', 'Media'], comm: ['parliamone', 'Media'], views: [null, 'Mediana'] };
@@ -819,7 +831,8 @@ function vLink(main) {
     disegna();
   }))));
   if (!L) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
-  if (tt && !L.ora.visite && !L.prima.visite) main.append(el('p', { className: 'so-avviso', textContent: 'Ancora nessuna visita da TikTok: nella bio di TikTok va il sito hypemove.app/link?s=tiktok (dall’app del telefono, Modifica profilo → Sito web).' }));
+  if (tt && S.ttd?.account?.business === false) main.append(el('p', { className: 'so-avviso', textContent: 'Il profilo TikTok è un account personale: così il campo Sito web arriva solo a 1.000 follower. Dall’app del telefono: Impostazioni e privacy → Account → Passa a un account Business. Poi Modifica profilo → Sito web: hypemove.app/link?s=tiktok' }));
+  else if (tt && !L.ora.visite && !L.prima.visite) main.append(el('p', { className: 'so-avviso', textContent: 'Ancora nessuna visita da TikTok: nella bio di TikTok va il sito hypemove.app/link?s=tiktok (dall’app del telefono, Modifica profilo → Sito web).' }));
   const conf = (a, b) => L.prima_intero ? 'prima ' + num(b) : null;
   main.append(el('div', { className: 'so-tre so-tile' }, [['Visite alla pagina', 'visite'], ['Tocchi su Android', 'android'], ['Primi avvii', 'avvii']].map(([t, k]) => el('span', {}, el('b', { className: 'so-num', textContent: num(L.ora[k]) }), t, conf(L.ora[k], L.prima[k]) ? el('small', { textContent: conf(L.ora[k], L.prima[k]) }) : null))));
   if (!L.prima_intero) main.append(el('p', { className: 'so-riga', style: 'margin:8px 0 0', textContent: 'Contiamo dal 10 ottobre, quindi manca il confronto col periodo prima.' }));
