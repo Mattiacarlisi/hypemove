@@ -48,6 +48,8 @@ const posts = [
   { ...base, id: 'banco-pocotempo', ordine: 4, titolo: 'Poco tempo', tema: 'parliamone', formato: 'fr', stato: 'approvato', publish_at: ISO('2026-12-02T19:30:00Z'), tt_escluso: true, media: [{ path: 'posts/banco-pocotempo.png', type: 'image' }], didascalia: 'Quanto tempo hai davvero per te durante la settimana?' },
   // Un'evidenza: non deve mai comparire fra i post, nel programma o nel profilo.
   { ...base, id: 'storie-allenati', ordine: 0, titolo: 'Allenati', tema: 'miserve', formato: 'st', evidenza: 'allenati', copertina: 'posts/banco-st-cop.jpg', messa_il: null, tt_escluso: true, stato: 'da_vedere', didascalia: '', media: [{ path: 'posts/banco-st-1.jpg', type: 'image' }, { path: 'posts/banco-st-2.jpg', type: 'image' }] },
+  // Un carosello: dal computer si sfoglia con le frecce sopra l'immagine.
+  { ...base, id: 'banco-carosello', ordine: 6, titolo: 'Di che team sei?', tema: 'sonoio', formato: 'fi', stato: 'da_vedere', media: [{ path: 'posts/banco-pigri.png', type: 'image' }, { path: 'posts/banco-pocotempo.png', type: 'image' }, { path: 'posts/banco-pigri.png', type: 'image' }], didascalia: 'Tu in quale ti riconosci?' },
   { ...base, id: 'banco-edizione', ordine: 5, titolo: 'Edizione straordinaria', tema: 'sonoio', formato: 're', stato: 'pubblicato', pubblicato_il: ISO('2026-11-25T18:00:00Z'), ig_media_id: '1800000000000000', permalink: 'https://www.instagram.com/reel/BANCO0000/', tt_stato: 'uscito', tt_il: ISO('2026-11-25T18:05:00Z'), tt_permalink: 'https://www.tiktok.com/@hypemove.app/video/7400000000000000000', tt_post_id: '7400000000000000000', media: [{ path: 'posts/banco-edizione.mp4', type: 'video' }], didascalia: 'Ultim’ora dal divano.' },
 ];
 const giorni = (f) => Array.from({ length: 30 }, (_, i) => { const d = new Date(Date.UTC(2026, 9, 28 + i)); return { g: d.toISOString().slice(0, 10), ...f(i) }; });
@@ -276,6 +278,22 @@ await torna(); await pausa(400);
 verifica('tornando sulla pagina la scheda aperta mostra le immagini nuove', (await primaImg()).includes('banco-st-2') && (await page.locator('.so-vel').count()) === 1);
 await page.keyboard.press('Escape');
 if (process.argv.includes('--foto')) { await page.locator('aside .nav-item', { hasText: 'Storie' }).click(); await page.screenshot({ path: path.join(OUT, 'storie.png') }); await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: path.join(OUT, 'storie-telefono.png') }); await page.locator('.so-ev-cop').first().click(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, 'storie-scheda.png') }); await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1280, height: 720 }); console.log('Foto: ' + path.join(OUT, 'storie.png')); }
+
+// 8. carosello dal computer: frecce sopra l'immagine, la prima nascosta a pagina 1 e l'ultima a fine giro
+await page.locator('aside .nav-item', { hasText: 'Post' }).click();
+await page.locator('.so-card').filter({ hasText: 'Di che team sei?' }).first().click();
+await pausa(300);
+const pagCar = () => page.locator('.so-vel .so-pag').innerText();
+const fr = (c) => page.locator('.so-vel .so-sfoglia.' + c);
+verifica('carosello: a pagina 1 solo la freccia avanti', (await pagCar()) === '1 di 3' && !(await fr('prima').isVisible()) && (await fr('dopo').isVisible()));
+await fr('dopo').click(); await page.waitForTimeout(700);
+verifica('carosello: la freccia porta a pagina 2', (await pagCar()) === '2 di 3' && (await fr('prima').isVisible()));
+await fr('dopo').click(); await page.waitForTimeout(700);
+verifica('carosello: all’ultima pagina la freccia avanti sparisce', (await pagCar()) === '3 di 3' && !(await fr('dopo').isVisible()));
+await fr('prima').click(); await page.waitForTimeout(700);
+verifica('carosello: si torna indietro', (await pagCar()) === '2 di 3');
+if (process.argv.includes('--foto')) await page.screenshot({ path: path.join(OUT, 'carosello.png') });
+await page.keyboard.press('Escape');
 
 // mobile: niente scroll orizzontale
 taglioA = secondi();

@@ -312,8 +312,13 @@ function scheda() {
   const B = S.bozza, chiuso = ['pubblicato', 'archivio'].includes(p.stato);
   const giro = el('div', { className: 'so-giro', tabIndex: 0 }, p.media.map((m, n) => m.type === 'video' ? el('video', { src: MEDIA + m.path, poster: thumb(m), controls: true, playsInline: true, preload: 'metadata', on: { error: (e) => senzaFile(e.currentTarget, true) } }) : el('img', { src: MEDIA + m.path, alt: p.titolo + (p.media.length > 1 ? ', pagina ' + (n + 1) : '') })));
   const pag = p.media.length > 1 ? el('div', { className: 'so-pag', textContent: '1 di ' + p.media.length }) : null;
-  if (pag) giro.addEventListener('scroll', () => { pag.textContent = Math.round(giro.scrollLeft / giro.clientWidth + 1) + ' di ' + p.media.length; });
-  const sx = el('div', { className: 'so-sx' + (p.media[0]?.type === 'video' ? ' reel' : '') + (storia(p) ? ' storia' : '') }, giro, pag);
+  // Dal computer non si può trascinare: due frecce sopra l'immagine sfogliano le pagine (dal telefono resta lo scorrimento col dito).
+  const freccia = (d) => el('button', { type: 'button', className: 'so-sfoglia ' + (d < 0 ? 'prima' : 'dopo'), textContent: d < 0 ? '‹' : '›', aria: { label: d < 0 ? 'Pagina prima' : 'Pagina dopo' }, on: { click: () => giro.scrollBy({ left: d * giro.clientWidth, behavior: 'smooth' }) } });
+  const sl = p.media.length > 1 ? [freccia(-1), freccia(1)] : [];
+  // Si parte dalla pagina 1 (il giro non è ancora nella pagina, la sua larghezza è 0): niente freccia indietro.
+  const pagina = (n) => { if (pag) pag.textContent = (n + 1) + ' di ' + p.media.length; if (sl.length) { sl[0].hidden = n <= 0; sl[1].hidden = n >= p.media.length - 1; } };
+  if (pag) { giro.addEventListener('scroll', () => pagina(Math.round(giro.scrollLeft / giro.clientWidth)), { passive: true }); pagina(0); }
+  const sx = el('div', { className: 'so-sx' + (p.media[0]?.type === 'video' ? ' reel' : '') + (storia(p) ? ' storia' : '') }, el('div', { className: 'so-gw' }, giro, sl), pag);
   sx.dataset.media = JSON.stringify(p.media);
   const dx = el('div', { className: 'so-dx' });
   dx.append(el('div', { className: 'so-tit' }, el('div', { style: 'flex:1;min-width:0;display:grid;gap:6px' }, el('div', { className: 'so-riga' }, el('span', { className: 'so-st ' + p.stato, textContent: STATI[p.stato] }), el('span', { textContent: FORMATI[p.formato] || '' })), el('h2', { textContent: p.titolo })), el('button', { type: 'button', className: 'so-x', textContent: '✕', aria: { label: 'Chiudi' }, on: { click: chiudiSeSalvato } })));
