@@ -393,7 +393,7 @@ function saveSetting(key, value) {
 // ── STATE ─────────────────────────────────────────────────────────────
 
 let state = {
-  page: 'stats',
+  page: 'overview',
   data: null, chart: null, loading: true, lastUpdated: null, error: null,
   funnel: null, funnelFrom: BETA_START, funnelTo: TODAY,
   funnelSprintId: '',          // sprint scelto nel selettore periodo della pagina Funnel ('' = periodo libero)
@@ -2588,17 +2588,17 @@ function sidebar() {
       </a>
       <nav class="nav">
         <div class="nav-section">KPI</div>
-        ${nav('stats',       'Stats')}
-        ${nav('goal',        'Goal')}
         ${nav('overview',    'Overview')}
-        ${nav('funnel',      'Funnel')}
-        ${nav('attivazione', 'Attivazione')}
-        ${nav('retention',   'Retention')}
         ${nav('sprint',      'Sprint')}
+        ${nav('attivazione', 'Attivazione')}
+        ${nav('stats',       'Stats')}
+        ${nav('retention',   'Retention')}
+        ${nav('funnel',      'Funnel')}
+        ${nav('ai-coach',    'AI Coach')}
         ${nav('premium',     'Premium')}
+        ${nav('goal',        'Goal')}
         ${nav('ab23',        'A/B test 23')}
         ${nav('primo-giorno', 'Primo giorno')}
-        ${nav('ai-coach',    'AI Coach')}
         ${nav('behavior',    'Comportamento')}
         <div class="nav-section" style="margin-top:8px">Marketing</div>
         ${nav('meta-ads',    'Meta ADS')}
