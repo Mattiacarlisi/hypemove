@@ -441,9 +441,10 @@ let state = {
   retView: 'day',              // la pagina mostra solo la vista per giorno
   retDSprints: null,           // righe da kpi_retention_daily_cohort_sizes (menu degli sprint)
   rvEvent: 'app_open',         // evento della vista «Per giorno»
+  rvVoices: null,              // voci del menu da kpi_retention_voices
   rvSp: null, rvVs: [],        // sprint attivo e sprint di confronto
   rvData: {},                  // { [evento]: { [sprintId]: riga di kpi_retention_event_daily } }
-  rvEvOpen: false, rvEvQ: '', rvSpOpen: null, rvSpQ: '',
+  rvEvOpen: false, rvSpOpen: null, rvSpQ: '',
   retDLoading: false, retDError: null,
   overviewKeys: loadLS(LS_OV, DEF_OV_KEYS),
   funnelConfig: JSON.parse(JSON.stringify(DEF_FUN_CFG)),
@@ -6905,37 +6906,27 @@ function pageRetentionWeekly() {
 //
 // Un evento alla volta: per lo sprint attivo e per quelli di confronto, quante persone fanno
 // l'evento nel giorno N dal primo avvio (G0..G30). Dati da kpi_retention_event_daily.
-const RV_FAV = [
-  { k: 'app_open',          t: 'entrano in app',      d: "apre l'app" },
-  { k: 'workout_completed', t: 'si allenano',         d: 'completa un workout' },
-  { k: 'workout_start',     t: 'iniziano un workout', d: 'fa partire un workout, anche senza finirlo' },
-  { k: 'view_Paywall',      t: 'vedono il paywall',   d: 'vede la schermata Premium' },
-  { k: 'view_AIChat',       t: 'aprono il coach',     d: 'apre la chat con il coach' },
-];
 const RV_COL = ['#ffffff', '#22c55e', '#e879f9', '#94a3b8'];
 
 const rvSprint = id => (state.retDSprints || []).find(x => x.sprint_id === id);
 const rvName = id => { const s = rvSprint(id); return s ? s.nome.replace(/ - Test Rate.*/, '').replace('Spint', 'Sprint') : '—'; };
 const rvF = v => v >= 99.95 ? '100' : v.toFixed(1).replace('.', ',');
 const rvDate = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
-const rvCur = () => RV_FAV.find(x => x.k === state.rvEvent) || { k: state.rvEvent, t: state.rvEvent, d: 'fa «' + state.rvEvent + '»', raw: true };
+const rvCur = () => (state.rvVoices || []).find(x => x.evento === state.rvEvent) || { evento: state.rvEvent, etichetta: '…' };
 const rvRow = id => (state.rvData[state.rvEvent] || {})[id];
 const rvColOf = id => RV_COL[state.rvVs.indexOf(id) % RV_COL.length];
 const rvCnt = (id, d) => { const r = rvRow(id); return !r || d > r.max_day || d < 0 ? null : r.days[d]; };
 const rvBase = (id, d) => { const r = rvRow(id); return r && r.base ? r.base[d] : r ? r.n : 0; };
 const rvRate = (id, d) => { const c = rvCnt(id, d), b = rvBase(id, d); return c === null || !b ? null : c / b * 100; };
 
-function rvAllEvents() {
-  const fav = new Set(RV_FAV.map(x => x.k));
-  return (state.eventRegistry || []).map(e => e.event_name)
-    .filter(k => k && !k.startsWith('install_') && !fav.has(k));
-}
-
 async function fetchRetentionDailySprints() {
   if (state.retDSprints) return;
   const res = await sb.rpc('kpi_retention_daily_cohort_sizes', { p_sprint_ids: null });
   if (res.error) throw res.error;
   state.retDSprints = res.data || [];
+  const vr = await sb.rpc('kpi_retention_voices');
+  if (vr.error) throw vr.error;
+  state.rvVoices = vr.data || [];
 }
 
 // Prima apertura: sprint attivo = il più recente con almeno un giorno vissuto,
@@ -6983,12 +6974,7 @@ function pageRetentionDaily() {
 }
 
 function rvEvList() {
-  const q = state.rvEvQ.trim().toLowerCase();
-  const fav = RV_FAV.filter(x => !q || x.t.includes(q) || x.k.toLowerCase().includes(q));
-  const all = rvAllEvents(), raw = all.filter(k => !q || k.toLowerCase().includes(q));
-  return (fav.length ? `<div class="rv-grp">Più usati</div>` + fav.map(x => `<button class="${x.k === state.rvEvent ? 'on' : ''}" data-rv-ev="${x.k}"><div class="t">${x.t}</div><div class="d">chi ${x.d} quel giorno</div></button>`).join('') : '')
-    + (raw.length ? `<div class="rv-grp">Tutti gli eventi · ${all.length}</div>` + raw.map(k => `<button class="raw ${k === state.rvEvent ? 'on' : ''}" data-rv-ev="${esc(k)}">${esc(k)}</button>`).join('') : '')
-    + (!fav.length && !raw.length ? `<div class="rv-grp" style="text-transform:none">Nessun evento con «${esc(q)}»</div>` : '');
+  return (state.rvVoices || []).map(x => `<button class="${x.evento === state.rvEvent ? 'on' : ''}" data-rv-ev="${esc(x.evento)}"><div class="t">${esc(x.etichetta)}</div></button>`).join('');
 }
 
 function rvSpList(mode) {
@@ -7004,9 +6990,9 @@ const rvSpMenu = mode => state.rvSpOpen === mode ? `<div class="rv-menu"><input 
 
 function rvCtl() {
   const c = rvCur(), sp = rvSprint(state.rvSp);
-  const menu = state.rvEvOpen ? `<div class="rv-menu rv-menu-ev"><input class="rv-search" id="rv-esearch" placeholder="Cerca fra ${rvAllEvents().length + RV_FAV.length} eventi…" value="${esc(state.rvEvQ)}"><div class="rv-list" id="rv-elist">${rvEvList()}</div></div>` : '';
+  const menu = state.rvEvOpen ? `<div class="rv-menu rv-menu-ev"><div class="rv-list" id="rv-elist">${rvEvList()}</div></div>` : '';
   const chips = state.rvVs.map(v => `<span class="rv-chip cmp" style="color:${rvColOf(v)}"><span class="i"></span>${esc(rvName(v))}<button data-rv-rm="${v}" aria-label="Togli">×</button></span>`).join('');
-  return `<div class="rv-q">Quante persone <span class="rv-sel"><button class="rv-hbtn ${c.raw ? 'raw' : ''}" data-rv-evopen>${esc(c.t)}<span class="c">▾</span></button>${menu}</span> ogni giorno</div>
+  return `<div class="rv-q">Quante persone <span class="rv-sel"><button class="rv-hbtn" data-rv-evopen>${esc(c.etichetta)}<span class="c">▾</span></button>${menu}</span> ogni giorno</div>
     <div class="rv-hsub">Dal giorno del primo avvio (G0) in poi, sulle persone di ogni sprint.</div>
     <div class="rv-s3">
       <div class="rv-s3r"><span class="rv-s3l">Sprint attivo</span><span class="rv-sel"><button class="rv-chip act" data-rv-spopen="sp">${sp ? esc(sp.nome) : '—'} <small>${rvRow(state.rvSp) ? rvRow(state.rvSp).n : sp ? sp.first_opens : ''} · ${sp ? rvDate(sp.inizio) + ' → ' + rvDate(sp.fine) : ''}</small> ▾</button>${rvSpMenu('sp')}</span></div>
@@ -7045,7 +7031,7 @@ function rvChart() {
     const tip = `Giorno ${i}${start ? ' (' + wd(i) + ')' : ''}: ${rvCnt(id, i)} su ${rvBase(id, i)} (${rvF(r)}%)` + state.rvVs.map(v => rvRate(v, i) !== null ? ` · ${rvName(v)} ${rvF(rvRate(v, i))}%` : '').join('');
     g += `<circle cx="${xOf(i)}" cy="${yOf(r)}" r="3.5" fill="#FF8A00"/><circle cx="${xOf(i)}" cy="${yOf(r)}" r="9" fill="transparent" data-rv-tip="${esc(tip)}"/>`;
   });
-  return `<div class="rv-card"><div class="rv-lab">Chi ${esc(rvCur().d)}, giorno per giorno</div><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin-top:14px">${g}</svg>
+  return `<div class="rv-card"><div class="rv-lab">Quante persone ${esc(rvCur().etichetta)}, giorno per giorno</div><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin-top:14px">${g}</svg>
     <div class="rv-leg"><span style="color:#FF8A00"><i class="ln"></i>${esc(rvName(id))}</span>${state.rvVs.map(v => `<span style="color:${rvColOf(v)}"><i class="ln dashed"></i>${esc(rvName(v))}</span>`).join('')}<span>in percentuale sulle persone di ogni sprint · giorni della settimana contati dal primo giorno di ${esc(rvName(id))}: esatti per chi è entrato quel giorno</span></div></div>`;
 }
 
@@ -7053,17 +7039,16 @@ function rvChart() {
 // e le ricerche aggiornano solo la lista, così il campo non perde il fuoco.
 document.addEventListener('input', e => {
   if (e.target.id === 'rv-ssearch') { state.rvSpQ = e.target.value; document.getElementById('rv-slist').innerHTML = rvSpList(e.target.dataset.mode); }
-  else if (e.target.id === 'rv-esearch') { state.rvEvQ = e.target.value; document.getElementById('rv-elist').innerHTML = rvEvList(); }
 });
-const rvRefocus = () => { const i = document.getElementById('rv-esearch') || document.getElementById('rv-ssearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
+const rvRefocus = () => { const i = document.getElementById('rv-ssearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
 document.addEventListener('click', e => {
   if (state.page !== 'retention' || state.retView !== 'day') return;
-  if (e.target.id === 'rv-esearch' || e.target.id === 'rv-ssearch') return;
+  if (e.target.id === 'rv-ssearch') return;
   const t = e.target.closest('[data-rv-ev],[data-rv-sp],[data-rv-vs],[data-rv-evopen],[data-rv-spopen],[data-rv-rm],[data-rv-retry]');
   if (!t) { if ((state.rvEvOpen || state.rvSpOpen) && !e.target.closest('.rv-menu')) { state.rvEvOpen = false; state.rvSpOpen = null; render(); } return; }
   if (t.disabled) return;
   const d = t.dataset;
-  if ('rvEvopen' in d) { state.rvEvOpen = !state.rvEvOpen; state.rvSpOpen = null; state.rvEvQ = ''; render(); return rvRefocus(); }
+  if ('rvEvopen' in d) { state.rvEvOpen = !state.rvEvOpen; state.rvSpOpen = null; render(); return rvRefocus(); }
   if (d.rvSpopen) { state.rvSpOpen = state.rvSpOpen === d.rvSpopen ? null : d.rvSpopen; state.rvEvOpen = false; state.rvSpQ = ''; render(); return rvRefocus(); }
   if (d.rvRm) { state.rvVs = state.rvVs.filter(x => x !== d.rvRm); return render(); }
   if ('rvRetry' in d) return fetchRetentionDaily();
