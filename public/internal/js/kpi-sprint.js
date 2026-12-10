@@ -8,8 +8,12 @@ const SPR = {
   units: {},           // { [id colonna]: variante normalizzata }
   sprint: null, added: [], open: null, feat: false, menu: null, grid: null, gridUi: null,
   loading: false, error: null,
+  pcRaw: {},           // { [numero]: { [segmento]: sottopercorsi della variante da kpi_sprint_percorsi } }
+  pcNodes: [], pcArrivo: new Set(), pcError: null,
   // Colori di Retention: serie principale --rv-orange, poi le serie di confronto RV_COL nello stesso ordine.
   colors: () => ['var(--rv-orange)', ...RV_COL],
+  // Quale percorso di kpi_percorso_nodi apre ogni riga del funnel (le domande hanno il loro funnel sopra).
+  PATHS: { wk: ['wk'], meal: ['meal'], coach: ['coach'], pw: ['pw'], tap: ['tap'], conv: ['conv'], paid: ['paid'], ret: [] },
   KPIS: [
     { k: 'onb', t: 'Finisce le domande' }, { k: 'wk', t: 'Finisce un allenamento' }, { k: 'meal', t: 'Salva un pasto' },
     { k: 'coach', t: 'Scrive al coach' }, { k: 'pw', t: 'Vede un paywall' }, { k: 'tap', t: 'Tocca Acquista' },
@@ -66,13 +70,22 @@ function sprAddSprint(sp) {
       dal: sprWhen(v.starts_at), al: end > new Date() ? 'in corso' : sprUntil(end),
       starts: v.starts_at, ends: v.ends_at,
       branch: v.branch || null, ad: v.ad || '', change: v.change_note || '',
-      n: k.n || 0, kpi: k, seen: v.seen || {}, camps: v.camps || []
+      n: k.n || 0, kpi: k, seen: v.seen || {}, camps: v.camps || [], pc: (SPR.pcRaw[sp.number] || {})[v.segment] || null
     };
   });
   if (many) SPR.units[String(sp.number)] = sprWhole(sp.variants.map(v => SPR.units[sp.number + v.segment]), sp.number);
 }
 // Somma di mappe {chiave: persone}.
 const sprSumMaps = ms => { const o = {}; ms.forEach(m => Object.entries(m || {}).forEach(([k, n]) => { o[k] = (o[k] || 0) + n; })); return o; };
+// Sottopercorsi di più colonne messe insieme: somma delle persone; un passo resta «non misurato» solo se lo è in tutte.
+function sprMergePc(us) {
+  const ps = us.map(u => u.pc).filter(Boolean);
+  if (!ps.length) return null;
+  const nm = new Set([...ps[0].nm].filter(k => ps.every(p => p.nm.has(k))));
+  const rit = [];
+  ps.forEach(p => p.ritorni.forEach(r => { const t = rit.find(x => x.d === r.d) || (rit.push({ d: r.d, n: 0, osservabili: 0 }), rit[rit.length - 1]); t.n += r.n; t.osservabili += r.osservabili; }));
+  return { conti: sprSumMaps(ps.map(p => p.conti)), resti: sprSumMaps(ps.map(p => p.resti)), ritorni: rit, nm };
+}
 // Lo sprint intero come una colonna sola: somma delle sue varianti.
 function sprWhole(us, number) {
   const sum = list => { const m = {}; list.forEach(([k, n]) => { m[k] = (m[k] || 0) + n; }); return Object.entries(m).map(([k, n]) => [k === 'null' ? null : k, n]); };
@@ -80,7 +93,7 @@ function sprWhole(us, number) {
   const b = us[0].branch, same = us.every(u => (u.branch && u.branch.id + '@' + u.branch.version) === (b && b.id + '@' + b.version));
   return { sprint: number, variant: null, whole: true, dal: us[0].dal, al: us[us.length - 1].al, starts: us[0].starts, ends: us[us.length - 1].ends,
     branch: same ? b : null, ad: [...new Set(us.map(u => u.ad).filter(Boolean))].join(' · '), change: '',
-    n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)), camps: sum(us.flatMap(u => u.camps)) };
+    n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)), camps: sum(us.flatMap(u => u.camps)), pc: sprMergePc(us) };
 }
 const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint === num && !SPR.units[id].whole)
   .sort((a, b) => (SPR.units[a].variant || '').localeCompare(SPR.units[b].variant || ''));
@@ -90,8 +103,15 @@ const sprSigla = id => { const x = SPR.units[id]; return x.sigla || (x.variant ?
 async function sprLoad(numbers) {
   const need = numbers.filter(n => !SPR.pages[n]);
   if (!need.length) return;
-  const { data, error } = await sb.rpc('kpi_sprint_page', { p_numbers: need });
+  const [pg, pcr] = await Promise.all([sb.rpc('kpi_sprint_page', { p_numbers: need }), sb.rpc('kpi_sprint_percorsi', { p_numbers: need })]);
+  const { data, error } = pg;
   if (error) throw error;
+  // I sottopercorsi sono un di più: se la lettura fallisce la pagina resta com'era e lo dice.
+  SPR.pcError = pcr.error || null;
+  if (!pcr.error && pcr.data) {
+    SPR.pcNodes = pcr.data.nodi || []; SPR.pcArrivo = new Set(pcr.data.in_arrivo || []);
+    (pcr.data.sprints || []).forEach(sp => { SPR.pcRaw[sp.number] = {}; sp.variants.forEach(v => { SPR.pcRaw[sp.number][v.segment] = { conti: v.conti || {}, resti: v.resti || {}, ritorni: v.ritorni || [], nm: new Set(v.non_misurati || []) }; }); });
+  }
   (data.sprints || []).forEach(sprAddSprint);
   SPR.decls = data.branches || [];
   need.forEach(n => { if (!SPR.pages[n]) SPR.pages[n] = { number: n, variants: [] }; });
@@ -181,12 +201,12 @@ function sprNumbers(c = sprCols()) {
   const heads = mirror ? head(c[0], 0, 'sx-l') + '<div class="sx-mid sx-unit">su 100 persone</div>' + head(c[1], 1, 'sx-r')
     : '<div class="sx-mid sx-unit">su 100 persone</div>' + c.map((id, i) => head(id, i, '')).join('');
   const rows = SPR.KPIS.map(k => {
-    const has = k.k === 'onb' && xs.some(x => x.n && Object.keys(x.seen).length);
+    const has = k.k === 'onb' ? xs.some(x => x.n && Object.keys(x.seen).length) : xs.some(x => x.n && x.pc);
     const lab = has ? `<button class="sx-rowbtn" data-spr-row="${k.k}" aria-expanded="${SPR.open === k.k}">${sprChev(SPR.open === k.k)}${k.t}</button>` : k.t;
     const vals = xs.map(x => sprPct(x.kpi[k.k] || 0, x.n));
     const cells = vals.map((v, i) => mirror ? sprSide(v, v / max, i, i ? 'sx-r' : 'sx-l') : sprColCell(v, v / max, i));
     const line = mirror ? cells[0] + `<div class="sx-mid">${lab}</div>` + cells[1] : `<div class="sx-mid">${lab}</div>` + cells.join('');
-    return line + (SPR.open === k.k && has ? sprFunnel(c, xs, mirror) : '');
+    return line + (SPR.open === k.k && has ? sprFunnel(c, xs, mirror, k.k) : '');
   }).join('');
   return `<section class="rv-card sx-sec"><div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${c.length}">${heads}${rows}</div></section>`;
 }
@@ -219,10 +239,87 @@ function sprFgrid(n, mirror, rows, cs) {
       : `<div class="sx-fm">${esc(r.label)}</div>` + r.cells.map((v, i) => sprFcell(v, i, 'sx-r', cs)).join('')).join('');
   return `<div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${n}">${body}</div>`;
 }
-function sprFunnel(c, xs, mirror) {
+function sprFunnel(c, xs, mirror, key) {
+  if (key !== 'onb') return sprPathBox(c, xs, mirror, key);
   const rows = sprQuestionSteps(xs).map(([k, cells]) => ({ label: sprStepLabel(k), cells }));
   rows.push({ label: 'Finisce le domande', cells: xs.map(x => x.n ? { a: sprPct(x.kpi.onb || 0, x.n), d: 0 } : null) });
   return `<div class="sx-fbox" style="grid-column:1/-1">${sprFgrid(c.length, mirror, rows)}</div>`;
+}
+
+// ── Sottopercorsi: per ogni riga del funnel, i passi che portano al risultato e dove ci si ferma ──
+// I passi sono dichiarati nel DB (kpi_percorso_nodi): la pagina li legge e li disegna, non ne conosce nessuno.
+// Ogni passo conta le persone distinte che lo hanno fatto, in qualsiasi giorno; per questo non coincide per forza con la riga sopra (primi 7 giorni).
+const sprDepth = (n, byId) => { let d = 0; for (let p = n.parent && byId[n.parent]; p; p = p.parent && byId[p.parent]) d++; return d; };
+const sprHuman = v => String(v).replace(/_/g, ' ');
+function sprNoteMsg(passo) { return SPR.pcArrivo.has(passo) ? 'misurato dal prossimo rilascio' : 'non registrato in questo periodo'; }
+function sprPathRows(percorsi, xs, base) {
+  const nodes = SPR.pcNodes.filter(n => percorsi.includes(n.percorso)), byId = {}; SPR.pcNodes.forEach(n => { byId[n.passo] = n; });
+  const rows = [];
+  const cellFor = (x, passo, count) => {
+    if (!x.pc || !x.n) return null;
+    if (x.pc.nm.has(passo)) return { msg: sprNoteMsg(passo) };
+    return { a: sprPct(count, base(x)), d: 0, cnt: count, tip: count + (count === 1 ? ' persona' : ' persone') };
+  };
+  const emit = (n, depth) => {
+    rows.push({ label: (depth ? '↳ ' : '') + n.label, depth, cells: xs.map(x => cellFor(x, n.passo, (x.pc && x.pc.conti[n.passo]) || 0)), stop: n.tipo === 'stop' });
+    nodes.filter(c => c.parent === n.passo).sort((a, b) => a.ordine - b.ordine).forEach(c => emit(c, depth + 1));
+    if (n.resto_label) rows.push({ label: '↳ ' + n.resto_label, depth: depth + 1, stop: true, cells: xs.map(x => cellFor(x, n.passo, (x.pc && x.pc.resti[n.passo]) || 0)) });
+    if (n.split) {
+      const keys = [...new Set(xs.flatMap(x => x.pc ? Object.keys(x.pc.conti).filter(k => k.startsWith(n.passo + ':')) : []))]
+        .sort((a, b) => xs.reduce((s, x) => s + ((x.pc && x.pc.conti[b]) || 0), 0) - xs.reduce((s, x) => s + ((x.pc && x.pc.conti[a]) || 0), 0));
+      if (keys.length) rows.push({ sep: 'Per origine' });
+      keys.forEach(k => rows.push({ label: sprHuman(k.slice(n.passo.length + 1)), depth: 1, cells: xs.map(x => cellFor(x, n.passo, (x.pc && x.pc.conti[k]) || 0)) }));
+    }
+  };
+  nodes.filter(n => !n.parent).sort((a, b) => a.ordine - b.ordine).forEach(n => emit(n, 0));
+  return rows;
+}
+// «Torna un altro giorno»: giorni di calendario di Roma con almeno un evento dopo l'ingresso, su chi ha già vissuto quel giorno.
+function sprReturnRows(xs) {
+  const rows = [{ label: 'Entrato', cells: xs.map(x => x.n ? { a: 100, d: 0, cnt: x.n, tip: x.n + ' persone' } : null) }];
+  for (let d = 1; d <= 7; d++) rows.push({ label: d === 1 ? 'Attivo il giorno dopo' : 'Attivo il giorno +' + d, depth: 1,
+    cells: xs.map(x => { if (!x.n) return null; if (!x.pc) return null; const r = x.pc.ritorni.find(r => r.d === d);
+      if (!r || !r.osservabili) return { msg: 'non ancora osservabile' };
+      return { a: sprPct(r.n, r.osservabili), d: 0, cnt: r.n, tip: r.n + ' su ' + r.osservabili + ' che hanno già vissuto quel giorno' }; }) });
+  return rows;
+}
+function sprPcFgrid(n, mirror, rows, cs) {
+  const cell = (v, i, side) => {
+    if (!v) return `<div class="sx-fc ${side}"></div>`;
+    if (v.msg) return `<div class="sx-fc ${side}"><span class="sx-nm" title="${esc(v.msg)}">${esc(v.msg)}</span></div>`;
+    const s = `background:${cs ? cs[i] : sprColor(i)}`, w = Math.max(0, Math.min(100, v.a));
+    const bar = side === 'sx-l'
+      ? `<span class="sx-fb sx-fbl"><span style="flex:${100 - w}"></span><span style="flex:${w};${s}"></span></span>`
+      : `<span class="sx-fb"><span style="flex:${w};${s}"></span><span style="flex:${100 - w}"></span></span>`;
+    const nums = `<span class="sx-fa" title="${esc(v.tip || '')}">${v.a}</span><span class="sx-fd">${v.cnt}</span>`;
+    return `<div class="sx-fc ${side}">${side === 'sx-l' ? nums + bar : bar + nums}</div>`;
+  };
+  const lab = r => `<div class="sx-fm${r.stop ? ' sx-stop' : ''}" style="${mirror ? '' : 'padding-left:' + (8 + (r.depth || 0) * 14) + 'px'}">${esc(r.label)}</div>`;
+  const body = rows.map(r => r.sep
+    ? `<div class="sx-sep" style="grid-column:1/-1"><span>${esc(r.sep)}</span></div>`
+    : mirror ? cell(r.cells[0], 0, 'sx-l') + lab(r) + cell(r.cells[1], 1, 'sx-r') : lab(r) + r.cells.map((v, i) => cell(v, i, 'sx-r')).join('')).join('');
+  return `<div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${n}">${body}</div>`;
+}
+function sprPathBox(c, xs, mirror, key) {
+  if (SPR.pcError) return `<div class="sx-fbox" style="grid-column:1/-1"><div class="sx-note">I passi di questa riga non si sono caricati: ${esc(SPR.pcError.message || '')}</div></div>`;
+  const rows = key === 'ret' ? sprReturnRows(xs) : sprPathRows(SPR.PATHS[key] || [], xs, x => x.n);
+  const note = key === 'ret' ? 'Persone con almeno un evento in quel giorno di calendario (Roma), su chi lo ha già vissuto.'
+    : 'Persone distinte che fanno il passo, su 100 entrate, in qualsiasi giorno: la riga sopra conta solo i primi 7 giorni.';
+  return `<div class="sx-fbox" style="grid-column:1/-1">${sprPcFgrid(c.length, mirror, rows)}<div class="sx-note">${note}</div></div>`;
+}
+
+// ── Primo uso: le due strade decise dalla scelta del widget, una accanto all'altra ──
+// Ogni strada conta le persone che l'hanno scelta e, fra loro, chi arriva a ogni passo.
+function sprPrimoUso(xs, n, mirror, cs, heads) {
+  if (SPR.pcError || !xs.some(x => x.n && x.pc)) return '';
+  const road = (percorso, root, title) => {
+    const rows = sprPathRows([percorso], xs, x => (x.pc && x.pc.conti[root]) || 0);
+    return `<div class="sx-road"><div class="sx-roadt">${title}</div>${sprPcFgrid(n, mirror, rows, cs)}</div>`;
+  };
+  return `<section class="rv-card sx-sec"><div class="sx-sep"><span>Primo uso</span></div>
+    <div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${n}">${heads}</div>
+    <div class="sx-roads">${road('primo_cibo', 'pc_scelta', 'Chi sceglie Cibo')}${road('primo_wk', 'pk_scelta', 'Chi sceglie Allenamento')}</div>
+    <div class="sx-note">Su 100 persone che scelgono quella strada nel widget. I passi con eventi non ancora rilasciati dicono «misurato dal prossimo rilascio», non zero.</div></section>`;
 }
 
 // ── Il ramo: una colonna per ramo attivo; le varianti senza ramo scritto stanno insieme ──
@@ -238,7 +335,7 @@ function sprRamo() {
     let g = groups.find(g => g.k === k); if (!g) groups.push(g = { k, b: u.branch, ids: [], idx: [] }); g.ids.push(id); g.idx.push(i); });
   const xs = groups.map(g => { const us = g.ids.map(id => SPR.units[id]), kpi = {};
     us.forEach(u => { Object.entries(u.kpi).forEach(([k, v]) => kpi[k] = (kpi[k] || 0) + v); });
-    return { branch: g.b, n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)) }; });
+    return { branch: g.b, n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)), pc: sprMergePc(us) }; });
   const cs = groups.map(g => sprColor(g.idx[0])), mirror = groups.length === 2;
   const refX = xs.find(x => x.branch && x.n);
   if (!refX) return '';
@@ -261,7 +358,7 @@ function sprRamo() {
   lines.forEach((ln, r) => { if (!r || lines[r - 1].block !== ln.block) rows.push({ sep: ln.block }); rows.push(ln); });
   const head = (gr, side) => `<div class="sx-hd sx-hdr ${side}"><span class="sx-hb${gr.b ? '' : ' sx-off'}">${sprIc('branch', 17)}${gr.b ? esc(gr.b.name) : ''}</span><span class="sx-hsig">${gr.ids.map((id, j) => `<span><span class="sx-sq" style="background:${sprColor(gr.idx[j])}"></span>${esc(sprSigla(id))}</span>`).join('')}</span></div>`;
   const heads = mirror ? head(groups[0], 'sx-l') + '<div class="sx-mid sx-unit"></div>' + head(groups[1], 'sx-r') : '<div class="sx-mid sx-unit"></div>' + groups.map(gr => head(gr, '')).join('');
-  return `<section class="rv-card sx-sec"><div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${groups.length}">${heads}</div>${sprFgrid(groups.length, mirror, rows, cs)}</section>`;
+  return `<section class="rv-card sx-sec"><div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${groups.length}">${heads}</div>${sprFgrid(groups.length, mirror, rows, cs)}</section>${sprPrimoUso(xs, groups.length, mirror, cs, heads)}`;
 }
 
 // ── Pagina ──

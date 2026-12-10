@@ -8,6 +8,7 @@
       getUser: () => ok({ user: { email: 'operatore@hypemove.app' } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: () => ok(null) },
     rpc(name, a) {
       if (name === 'kpi_sprint_page') return ok({ sprints: a.p_numbers.map(n => F.pages[n]).filter(Boolean), branches: F.branches });
+      if (name === 'kpi_sprint_percorsi') return ok({ nodi: F.pc.nodi, in_arrivo: F.pc.in_arrivo, sprints: F.pc.sprints.filter(p => a.p_numbers.includes(p.number)) });
       if (name === 'is_internal_operator') return ok(true);
       return ok(null);
     },
