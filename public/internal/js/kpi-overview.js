@@ -49,16 +49,20 @@ function ovRetention() {
 }
 
 // «Spesa cumulata e incassi» legge lo sprint dalla scelta della pagina Stats: gruppo per lo sprint intero, riga per la variante.
+// La scelta si imposta prima della prima lettura, così i dati arrivano già dello sprint giusto.
 function ovStatsSync() {
-  if (stats.loading || !stats.sprints) { if (!stats.loading && !stats.data) fetchStats(); return; }
+  if (OV.key == null) return;
   const row = /[a-z]$/.test(OV.key) ? ovRowOf(OV.key) : null;
   const want = row ? 'r:' + row.id : 'g:' + ovNum(OV.key);
-  if (stats.scopeKey === want) return;
+  if (!stats.sprints && !stats.loading && !stats.data && stats.scopeKey !== want) stats.scopeKey = want;
+  statsEnsure();
+  if (stats.loading || !stats.sprints || stats.scopeKey === want) return;
   if (row) statsSelectSprint(row.id); else statsSelectGroup(want);
 }
 function ovMoney() {
   let card;
-  if (!stats.data) card = stSkeletonCard('money', ST_TITLES.money, true);
+  if (stats.error && !stats.data) card = `<div class="st-card st-big" data-st-card="money"><div class="st-title">${ST_TITLES.money}</div><div class="pt-err-t">${esc(stats.error)}</div><button class="pt-retry" data-ov-stats-retry>Riprova</button></div>`;
+  else if (!stats.data) card = stSkeletonCard('money', ST_TITLES.money, true);
   else { const { c } = stCards(stats.data); card = stCardHtml({ key: 'money', big: true, title: ST_TITLES.money, ...c.money }); }
   return `<section class="rv-card ov-money">${card}</section>`;
 }
@@ -142,12 +146,15 @@ function ovFunnel(ids) {
   return `<section class="rv-card ov-fn"><h2 class="pt-title">Funnel</h2>${ids && ids.length ? sprNumbers(ids).replace(/^<section class="rv-card sx-sec">|<\/section>$/g, '') : '<div class="fun-empty-ring spin"></div>'}</section>`;
 }
 function ovRetentionCard() {
+  const r = rvRow(state.rvSp), people = r ? r.n : 0;
   let body;
   if (state.retDLoading || !state.retDSprints) body = '<div class="rv-skel" style="height:300px"></div>';
   else if (state.retDError) body = `<div class="pt-err-t">${esc(state.retDError)}</div>`;
-  else if (!rvRow(state.rvSp) || rvRow(state.rvSp).max_day < 1) body = `<div class="ov-none">${ovIc('calendar', 40)}<b>${rvRow(state.rvSp) ? rvRow(state.rvSp).n : 0}</b></div>`;
+  else if (!r || r.max_day < 1) body = `<div class="ov-none ov-none-t">${ovIc('calendar', 40)}<b>Nessuno ha ancora vissuto il giorno 1</b></div>`;
   else body = rvCards() + rvChart();
-  return `<section class="rv-card ov-rv"><h2 class="pt-title">Retention</h2><div class="rv">${body}</div></section>`;
+  // Le persone sono quelle entrate nello sprint scelto: la stessa coorte del numero in testa alla pagina.
+  const cap = r ? `<div class="ov-rv-cap">${people.toLocaleString('it-IT')} persone entrate nello sprint</div>` : '';
+  return `<section class="rv-card ov-rv"><h2 class="pt-title">Retention</h2>${cap}<div class="rv">${body}</div></section>`;
 }
 function ovGrowth() {
   return `<div class="card ov-sq"><div class="ov-sqh"><div class="card-title">Crescita utenti totali</div><div class="ov-seg">${[30, 60, 90, 0].map(r => `<button class="filter-btn ${state.growthRange === r ? 'active' : ''}" data-growth-range="${r}">${r || 'Tutto'}</button>`).join('')}</div></div>
@@ -204,6 +211,7 @@ function attachOverview() {
     if (OV.menu) { OV.menu = false; render(); return; }
     if (t && d.ovPeriod) { OV.period = d.ovPeriod; render(); return; }
     if (t && 'ovRetry' in d) { ovFetch(); return; }
+    if (t && 'ovStatsRetry' in d) { stats.error = null; fetchStats(); return; }
     const sq = e.target.closest('[data-ov-sq]');
     if (sq && !t && e.target.closest('.card-title, .ov-sqh, .card > div:first-child, .sa-head, .sbr-head')) {
       const k = sq.dataset.ovSq, go = () => { OV.sq = OV.sq === k ? null : k; render(); };

@@ -28,6 +28,8 @@
 .ov-rv .rv-row4{margin-bottom:16px}
 .ov-none{display:flex;align-items:center;gap:14px;color:var(--rv-muted);font-size:34px;padding:24px 0}
 .ov-none b{color:#fff;font-weight:900}
+.ov-none-t{font-size:22px}
+.ov-rv-cap{color:var(--rv-muted);font-size:14px;margin:-4px 0 10px}
 
 
 .ov-small{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}

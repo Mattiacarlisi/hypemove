@@ -17,7 +17,7 @@ const stats = {
   sprints: null,        // kpi_stats_sprints
   sprintId: null,       // null = sprint predefinito scelto dal server
   data: null,           // kpi_stats_series
-  loading: true, error: null, lastUpdated: null,
+  loading: false, error: null, lastUpdated: null,   // loading = una lettura è in corso (non «non ancora chiesta»: chi ha bisogno dei dati li chiede con statsEnsure)
   cachePending: false, cacheFailed: false, cacheFresh: false,   // ricalcolo in corso / non riuscito / appena arrivato
   computedAt: null,     // ora in cui il database ha calcolato i dati in vista (cache)
   menuOpen: false, menuIdx: 0, grpOpen: null,
@@ -58,6 +58,7 @@ const stNum = v => Number(v).toFixed(4).replace(/\.?0+$/, '');
 async function fetchStats(opts = {}) {
   const silent = !!opts.silent && !!stats.data;
   const seq = ++stats.seq;
+  if (!silent) stats.loading = true;   // da subito: durante la lettura dell'elenco chi guarda non deve vedere «non in corso»
   if (!stats.sprints) {
     // primo giro: serve l'elenco per convalidare il gruppo salvato prima di chiedere i dati
     try { const l = await sb.rpc('kpi_stats_sprints'); if (!l.error && Array.isArray(l.data)) stats.sprints = l.data; } catch (e) { /* riprova sotto */ }
@@ -119,6 +120,12 @@ async function fetchStats(opts = {}) {
   stats.loading = false;
   render();
   stats.cacheFresh = false;
+}
+
+// Chi ha bisogno delle serie (la pagina Stats, il riquadro dell'Overview) le chiede qui: una lettura sola per volta,
+// niente se ci sono già o se l'ultima è fallita (si riprova da «Aggiorna» o «Riprova», non a ogni disegno).
+function statsEnsure() {
+  if (!stats.data && !stats.loading && !stats.error) fetchStats();
 }
 
 function statsOnNav() {
