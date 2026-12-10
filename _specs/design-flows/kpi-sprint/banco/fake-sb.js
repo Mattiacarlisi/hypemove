@@ -11,7 +11,7 @@
       if (name === 'is_internal_operator') return ok(true);
       return ok(null);
     },
-    from: t => chain(t === 'sprints' ? F.nums : []),
+    from: t => chain(t === 'sprints' ? F.nums : t === 'sprint_segments' ? F.segs : []),
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {}
   };
   window.supabase = { createClient: () => sb };

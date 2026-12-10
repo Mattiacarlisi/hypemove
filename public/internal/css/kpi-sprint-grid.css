@@ -1,0 +1,32 @@
+/* Griglia degli sprint (js/kpi-sprint-grid.js). Colori di Retention, con i valori di Retention come ripiego fuori da .rv.
+   Le regole dei pulsanti partono da .sg: il componente resta uguale anche dentro i menu di altre pagine. */
+.sg button { transition: none; box-shadow: none; text-align: center; line-height: 1; margin: 0; }
+.sg { position: relative; font-family: Nunito, system-ui, sans-serif; color: #fff; }
+.sg-grid { display: grid; grid-template-columns: repeat(10, 40px); gap: 6px; }
+.sg .sg-cell { width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid var(--rv-line, #2a2f3a); background: var(--rv-card, #1a1d24); color: #fff; font: inherit; font-weight: 900; font-size: 15px; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.sg .sg-cell:hover:not([disabled]), .sg .sg-cell.sg-hov { border-width: 2.5px; border-color: #fff; }
+.sg .sg-cell.sg-on { background: var(--rv-orange, #FF8A00); border-color: var(--rv-orange, #FF8A00); color: #1a1d24; }
+.sg .sg-cell.sg-mark { background: var(--rv-card2, #22262f); border-color: #fff; }
+.sg .sg-cell.sg-none { border-style: dashed; border-color: #3a404d; background: transparent; color: #4a5160; cursor: default; }
+.sg .sg-cell[disabled]:not(.sg-none) { opacity: .45; cursor: default; }
+.sg-strip { display: flex; align-items: center; gap: 14px; min-height: 52px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rv-line, #2a2f3a); }
+.sg-n { font-size: 26px; font-weight: 900; min-width: 34px; }
+.sg-lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sg-line { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; line-height: 1.3; max-width: 420px; }
+.sg-ic { flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--rv-card2, #22262f); color: var(--rv-muted, #8b93a7); display: grid; place-items: center; }
+.sg-off .sg-ic { color: #3a404d; background: transparent; border: 1px dashed #3a404d; }
+.sg-pop { position: absolute; z-index: 40; width: max-content; max-width: 100%; padding: 8px; background: var(--rv-card2, #22262f); border: 1.5px solid var(--rv-line, #2a2f3a); border-radius: 14px; box-shadow: 0 10px 26px rgba(0, 0, 0, .55); }
+.sg-pop::after { content: ''; position: absolute; left: calc(var(--tip, 20px) - 7px); bottom: -8px; width: 12px; height: 12px; background: var(--rv-card2, #22262f); border-right: 1.5px solid var(--rv-line, #2a2f3a); border-bottom: 1.5px solid var(--rv-line, #2a2f3a); transform: rotate(45deg); }
+.sg-row { display: flex; gap: 6px; }
+.sg .sg-pc { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: 10px; border: 1.5px solid var(--rv-line, #2a2f3a); background: var(--rv-card, #1a1d24); color: #fff; font: inherit; font-weight: 900; font-size: 16px; cursor: pointer; }
+.sg .sg-pc:hover:not([disabled]) { border-color: #fff; border-width: 2.5px; }
+.sg .sg-pc[disabled] { opacity: .35; cursor: default; }
+.sg-info { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rv-line, #2a2f3a); }
+.sg-info .sg-line { max-width: 360px; font-size: 13px; }
+.sg .sg-extras { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.sg .sg-extra { height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; border: 1.5px solid var(--rv-line, #2a2f3a); background: var(--rv-card, #1a1d24); color: #fff; font: inherit; font-weight: 800; font-size: 14px; cursor: pointer; width: auto; }
+.sg .sg-extra:hover:not([disabled]) { border-color: #fff; }
+.sg .sg-extra.sg-on { background: var(--rv-orange, #FF8A00); border-color: var(--rv-orange, #FF8A00); color: #1a1d24; }
+.sg .sg-extra.sg-mark { background: var(--rv-card2, #22262f); border-color: #fff; }
+.sg .sg-xic { display: grid; place-items: center; color: var(--rv-muted, #8b93a7); }
+.sg .sg-pc.sg-mark { background: var(--rv-card2, #22262f); border-color: #fff; }

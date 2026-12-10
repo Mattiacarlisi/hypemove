@@ -6,7 +6,7 @@ const SPR = {
   nums: null,          // { [numero]: { goal, features } } degli sprint con numero
   pages: {},           // { [numero]: sprint letto da kpi_sprint_page }
   units: {},           // { [id colonna]: variante normalizzata }
-  sprint: null, added: [], open: null, feat: false, menu: null, hover: null, armed: null, pop: null,
+  sprint: null, added: [], open: null, feat: false, menu: null, grid: null, gridUi: null,
   loading: false, error: null,
   // Colori di Retention: serie principale --rv-orange, poi le serie di confronto RV_COL nello stesso ordine.
   colors: () => ['var(--rv-orange)', ...RV_COL],
@@ -85,7 +85,6 @@ const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint
   .sort((a, b) => (SPR.units[a].variant || '').localeCompare(SPR.units[b].variant || ''));
 const sprCols = () => [...sprIdsOf(SPR.sprint), ...SPR.added].slice(0, 4);
 const sprSigla = id => { const x = SPR.units[id]; return x.variant ? id : String(x.sprint); };
-const sprCanAdd = id => !sprCols().includes(id) && sprCols().length < 4;
 
 async function sprLoad(numbers) {
   const need = numbers.filter(n => !SPR.pages[n]);
@@ -104,6 +103,7 @@ async function fetchSprintPage() {
     SPR.nums = {};
     // Feature rilevanti: la colonna nuova; per gli sprint scritti prima vale la loro nota.
     (res.data || []).forEach(r => { SPR.nums[r.number] = { goal: r.goal || '', features: r.features || r.note || '' }; });
+    SPR.grid = await SprintGrid.load(sb);
     const all = Object.keys(SPR.nums).map(Number);
     if (SPR.sprint == null && all.length) SPR.sprint = Math.max(...all);
     if (SPR.sprint != null) await sprLoad([SPR.sprint]);
@@ -133,45 +133,27 @@ function sprCard(id, i) {
 function sprRow() {
   const c = sprCols();
   const add = c.length < 4 ? `<span class="sx-addw"><button class="sx-add" data-spr-open="add" aria-expanded="${SPR.menu === 'add'}">+ Aggiungi al confronto</button></span>` : '';
-  return `<div class="sx-filaw rv"><div class="sx-fila">${c.map(sprCard).join('')}${add}</div>${SPR.menu === 'add' ? sprGrid('add') : ''}</div>`;
+  return `<div class="sx-filaw rv"><div class="sx-fila">${c.map(sprCard).join('')}${add}</div>${SPR.menu === 'add' ? '<div class="rv-menu sx-gridm" data-spr-grid="add"></div>' : ''}</div>`;
 }
 
-// ── Griglia degli sprint: dieci per riga, la stessa per aggiungere al confronto; sotto, numero e obiettivo ──
-function sprGrid(kind) {
-  const nums = Object.keys(SPR.nums).map(Number), rows = Math.max(1, Math.ceil(Math.max(0, ...nums) / 10));
-  const inRow = new Set(sprCols().map(id => SPR.units[id].sprint));
-  const cells = [];
-  for (let n = 1; n <= rows * 10; n++) {
-    const exists = !!SPR.nums[n];
-    let cls = 'sx-cell10', off = !exists;
-    if (exists && kind === 'sp' && n === SPR.sprint) cls += ' on';
-    if (exists && kind === 'add') {
-      if (inRow.has(n)) cls += ' mark';
-      if (sprCols().length >= 4) off = true;
-    }
-    if (!exists) cls += ' none';
-    if (exists && (SPR.hover === n || SPR.pop === n)) cls += ' hov';
-    cells.push(`<button class="${cls}" ${off ? 'disabled' : ''} data-spr-pick="${kind}" data-v="${n}" aria-label="Sprint ${n}">${n}</button>`);
-  }
-  return `<div class="rv-menu sx-gridm"><div class="sx-grid10">${cells.join('')}</div><div class="sx-strip">${sprStrip()}</div>${kind === 'add' && SPR.pop != null ? sprPop(SPR.pop) : ''}</div>`;
-}
-// Fumetto sopra la casella di uno sprint con più varianti: lo sprint intero (icona a strati) o una variante.
-function sprPop(n) {
-  const ids = [String(n), ...sprIdsOf(n)];
-  return `<div class="sx-pop" data-for="${n}">${ids.map(id => `<button class="sx-popc" ${sprCanAdd(id) ? '' : 'disabled'} data-spr-addid="${id}" aria-label="${id === String(n) ? 'Sprint ' + n + ' intero' : 'Variante ' + id}">${id === String(n) ? sprIc('layers', 18) : esc(SPR.units[id].variant)}</button>`).join('')}</div>`;
-}
-function sprPlacePop() {
-  const p = document.querySelector('.sx-pop'), m = p && p.closest('.sx-gridm'), c = m && m.querySelector(`.sx-cell10[data-v="${p.dataset.for}"]`);
-  if (!c) return;
-  const mr = m.getBoundingClientRect(), cr = c.getBoundingClientRect();
-  p.style.left = Math.max(0, Math.min(cr.left - mr.left + cr.width / 2 - p.offsetWidth / 2, mr.width - p.offsetWidth)) + 'px';
-  p.style.top = (cr.top - mr.top - p.offsetHeight - 10) + 'px';
-  p.style.setProperty('--tip', (cr.left - mr.left + cr.width / 2 - parseFloat(p.style.left)) + 'px');
-}
-function sprStrip() {
-  if (SPR.hover == null) return '';
-  const g = (SPR.nums[SPR.hover] || {}).goal;
-  return `<b class="sx-strip-n">${SPR.hover}</b>${g ? `<span class="sx-ic">${sprIc('target', 17)}</span><span class="sx-strip-g">${esc(g)}</span>` : ''}`;
+// La griglia è il componente SprintGrid: accanto al titolo apre uno sprint, in «Aggiungi» mette una scheda in fila.
+function sprMountGrid() {
+  if (SPR.gridUi) { SPR.gridUi.destroy(); SPR.gridUi = null; }
+  const host = document.querySelector('[data-spr-grid]');
+  if (!host || !SPR.grid) return;
+  const kind = host.dataset.sprGrid, own = sprIdsOf(SPR.sprint);
+  SPR.gridUi = kind === 'sp'
+    ? SprintGrid.mount(host, { sprints: SPR.grid, selected: [String(SPR.sprint)], mode: 'single', onChange: async (keys, key) => {
+        const n = parseInt(key, 10);
+        SPR.menu = null; SPR.sprint = n; SPR.added = []; SPR.open = null; SPR.feat = false;
+        try { await sprLoad([n]); } catch (err) { console.error('kpi_sprint_page', err); SPR.error = err; }
+        render();
+      } })
+    : SprintGrid.mount(host, { sprints: SPR.grid, selected: sprCols(), mode: 'multi', max: 4, canPick: key => !own.includes(key), onChange: async (keys, key) => {
+        try { await sprLoad([parseInt(key, 10)]); } catch (err) { console.error('kpi_sprint_page', err); SPR.error = err; }
+        SPR.added = keys.includes(key) ? [...SPR.added, key] : SPR.added.filter(k => k !== key);
+        SPR.menu = null; render();
+      } });
 }
 function sprAnchorAdd() {
   const w = document.querySelector('.sx-filaw'), b = document.querySelector('.sx-add'), m = w && w.querySelector(':scope > .sx-gridm');
@@ -317,51 +299,24 @@ function pageSprintBody() {
 function pageSprintHead() {
   const sp = SPR.sprint;
   return `<div class="st-head rv sx-head"><button class="nav-toggle nav-toggle-desk" data-nav-toggle title="${state.navCollapsed ? 'Mostra il menu' : 'Nascondi il menu'}" aria-label="Mostra o nascondi il menu">${NAV_PANEL_ICON}</button>
-    <h1 class="st-h1">${sp == null ? 'Sprint' : 'Sprint ' + sp}</h1>${SPR.nums ? `<span class="rv-sel"><button class="sx-spbtn" data-spr-open="sp" aria-expanded="${SPR.menu === 'sp'}" aria-label="Cambia sprint">${sprIc('down', 22)}</button>${SPR.menu === 'sp' ? sprGrid('sp') : ''}</span>` : ''}</div>`;
+    <h1 class="st-h1">${sp == null ? 'Sprint' : 'Sprint ' + sp}</h1>${SPR.nums ? `<span class="rv-sel"><button class="sx-spbtn" data-spr-open="sp" aria-expanded="${SPR.menu === 'sp'}" aria-label="Cambia sprint">${sprIc('down', 22)}</button>${SPR.menu === 'sp' ? '<div class="rv-menu sx-gridm" data-spr-grid="sp"></div>' : ''}</span>` : ''}</div>`;
 }
 
 let sprBound = false;
 function attachSprintPage() {
   if (state.page !== 'sprint') return;
+  sprMountGrid();
   sprAnchorAdd();
-  sprPlacePop();
   if (sprBound) return;
   sprBound = true;
-  const touch = () => window.matchMedia('(hover: none)').matches;
-  const strip = () => { const s = document.querySelector('.sx-strip'); if (s) s.innerHTML = sprStrip(); document.querySelectorAll('.sx-cell10').forEach(b => b.classList.toggle('hov', +b.dataset.v === SPR.hover)); };
-  document.addEventListener('mouseover', e => {
-    if (state.page !== 'sprint' || touch()) return;
-    const c = e.target.closest('.sx-cell10:not(.none)');
-    if (c && SPR.hover !== +c.dataset.v) { SPR.hover = +c.dataset.v; strip(); }
-  });
   document.addEventListener('keydown', e => { if (state.page === 'sprint' && e.key === 'Escape' && SPR.menu) { SPR.menu = null; render(); } });
   document.addEventListener('click', async e => {
     if (state.page !== 'sprint') return;
     const t = e.target.closest('button');
-    if (!t || !t.closest('.sx-page')) {
-      if (SPR.pop != null && !(t && t.closest('.sx-pop'))) { SPR.pop = null; if (!(e.target.closest && e.target.closest('.rv-menu'))) SPR.menu = null; render(); return; }
-      if (SPR.menu && !(t && t.closest('.rv-menu'))) { SPR.menu = null; render(); }
-      return;
-    }
+    if (e.target.closest('.rv-menu')) return;
+    if (!t || !t.closest('.sx-page')) { if (SPR.menu) { SPR.menu = null; render(); } return; }
     const d = t.dataset;
-    if (d.sprOpen) { SPR.menu = SPR.menu === d.sprOpen ? null : d.sprOpen; SPR.hover = null; SPR.armed = null; SPR.pop = null; render(); return; }
-    if (d.sprAddid) { if (sprCanAdd(d.sprAddid)) SPR.added.push(d.sprAddid); SPR.pop = null; SPR.menu = null; render(); return; }
-    if (d.sprPick) {
-      const n = +d.v;
-      // Senza puntatore il primo tocco mostra l'obiettivo, il secondo sulla stessa casella sceglie.
-      if (touch() && SPR.armed !== n) { SPR.armed = n; SPR.hover = n; strip(); return; }
-      try { await sprLoad([n]); } catch (err) { console.error('kpi_sprint_page', err); SPR.error = err; }
-      if (d.sprPick === 'add') {
-        // Più varianti: si sceglie dal fumetto. Una sola: entra subito.
-        const ids = sprIdsOf(n);
-        if (ids.length > 1) { SPR.pop = n; SPR.hover = n; render(); return; }
-        if (ids.length && sprCanAdd(ids[0])) SPR.added.push(ids[0]);
-      } else { SPR.sprint = n; SPR.added = []; SPR.open = null; SPR.feat = false; }
-      SPR.menu = null; SPR.hover = null; SPR.armed = null; SPR.pop = null;
-      render(); return;
-    }
-    if (t.closest('.rv-menu')) return;
-    SPR.pop = null;
+    if (d.sprOpen) { SPR.menu = SPR.menu === d.sprOpen ? null : d.sprOpen; render(); return; }
     SPR.menu = null;
     if (d.sprRow) SPR.open = SPR.open === d.sprRow ? null : d.sprRow;
     else if ('sprFeat' in d) SPR.feat = !SPR.feat;
