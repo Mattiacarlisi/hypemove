@@ -95,9 +95,9 @@ function ovFunnelIds(w, period) {
   if (vs === undefined) { setTimeout(() => ovDayLoad(n, w, key), 0); return []; }
   if (!Array.isArray(vs)) return [];
   return ids.map(id => {
-    const u = SPR.units[id], v = vs.find(x => (x.segment || null) === (u.variant || vs[0].segment)) || { kpi: { n: 0 }, lost: [] };
+    const u = SPR.units[id], v = vs.find(x => (x.segment || null) === (u.variant || vs[0].segment)) || { kpi: { n: 0 }, seen: {} };
     const oid = 'ov:' + id + ':' + key;
-    SPR.units[oid] = { ...u, sigla: u.variant ? id : String(u.sprint), n: v.kpi.n || 0, kpi: v.kpi, lost: v.lost || [], whole: true };
+    SPR.units[oid] = { ...u, sigla: u.variant ? id : String(u.sprint), n: v.kpi.n || 0, kpi: v.kpi, seen: v.seen || {}, whole: true };
     return oid;
   });
 }

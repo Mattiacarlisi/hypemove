@@ -18,7 +18,6 @@ const SPR = {
   // Nomi leggibili, uno per pezzo: valgono per ogni ramo che dichiara quel pezzo.
   L: {
     step: { intro: 'Saluto del coach', goals: 'Obiettivo', 'experience-level': 'Livello', consistency: 'Costanza', 'coach-chat-1': 'Prima chat col coach', solution: 'La soluzione', 'session-duration': 'Durata dell’allenamento', 'avoid-exercises': 'Esercizi da evitare', equipment: 'Attrezzi', 'equipment-usage': 'Uso degli attrezzi', 'daily-activity': 'Attività della giornata', 'walking-steps': 'Passi a piedi', gender: 'Genere', body: 'Corpo', 'weight-goal': 'Peso obiettivo', muscle: 'Muscoli', 'coach-chat': 'Chat col coach', trainer: 'Allenatore', 'meal-scan': 'Foto al piatto', future: 'Il tuo futuro', lunch: 'Pranzo', notifications: 'Promemoria', widget: 'Widget', account: 'Salva il profilo' },
-    view: { Welcome: 'Benvenuto', Goal: 'goals', Level: 'experience-level', Consistency: 'consistency', CoachChat1: 'coach-chat-1', Solution: 'solution', Duration: 'session-duration', Avoid: 'avoid-exercises', Equipment: 'equipment', EquipmentUsage: 'equipment-usage', DailyActivity: 'daily-activity', WalkingSteps: 'walking-steps', Gender: 'gender', Body: 'body', WeightGoal: 'weight-goal', Weight: 'weight-goal', Muscle: 'muscle', CoachChat: 'coach-chat', Trainer: 'trainer', MealScan: 'meal-scan', Future: 'future', FutureRadar: 'future', Lunch: 'lunch', Notifications: 'notifications', WidgetOffer: 'widget', Account: 'account', Age: 'Età' },
     screen: { onboarding_trial_v2: 'Prova gratuita a fine domande' },
     guidedKpi: { first_meal: 'meal', first_workout: 'wk' },
     guidedDo: { first_meal: 'Salva il primo pasto', first_workout: 'Finisce il primo allenamento' },
@@ -67,11 +66,13 @@ function sprAddSprint(sp) {
       dal: sprWhen(v.starts_at), al: end > new Date() ? 'in corso' : sprUntil(end),
       starts: v.starts_at, ends: v.ends_at,
       branch: v.branch || null, ad: v.ad || '', change: v.change_note || '',
-      n: k.n || 0, kpi: k, lost: v.lost || [], camps: v.camps || []
+      n: k.n || 0, kpi: k, seen: v.seen || {}, camps: v.camps || []
     };
   });
   if (many) SPR.units[String(sp.number)] = sprWhole(sp.variants.map(v => SPR.units[sp.number + v.segment]), sp.number);
 }
+// Somma di mappe {chiave: persone}.
+const sprSumMaps = ms => { const o = {}; ms.forEach(m => Object.entries(m || {}).forEach(([k, n]) => { o[k] = (o[k] || 0) + n; })); return o; };
 // Lo sprint intero come una colonna sola: somma delle sue varianti.
 function sprWhole(us, number) {
   const sum = list => { const m = {}; list.forEach(([k, n]) => { m[k] = (m[k] || 0) + n; }); return Object.entries(m).map(([k, n]) => [k === 'null' ? null : k, n]); };
@@ -79,7 +80,7 @@ function sprWhole(us, number) {
   const b = us[0].branch, same = us.every(u => (u.branch && u.branch.id + '@' + u.branch.version) === (b && b.id + '@' + b.version));
   return { sprint: number, variant: null, whole: true, dal: us[0].dal, al: us[us.length - 1].al, starts: us[0].starts, ends: us[us.length - 1].ends,
     branch: same ? b : null, ad: [...new Set(us.map(u => u.ad).filter(Boolean))].join(' · '), change: '',
-    n: us.reduce((s, u) => s + u.n, 0), kpi, lost: sum(us.flatMap(u => u.lost)), camps: sum(us.flatMap(u => u.camps)) };
+    n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)), camps: sum(us.flatMap(u => u.camps)) };
 }
 const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint === num && !SPR.units[id].whole)
   .sort((a, b) => (SPR.units[a].variant || '').localeCompare(SPR.units[b].variant || ''));
@@ -180,7 +181,7 @@ function sprNumbers(c = sprCols()) {
   const heads = mirror ? head(c[0], 0, 'sx-l') + '<div class="sx-mid sx-unit">su 100 persone</div>' + head(c[1], 1, 'sx-r')
     : '<div class="sx-mid sx-unit">su 100 persone</div>' + c.map((id, i) => head(id, i, '')).join('');
   const rows = SPR.KPIS.map(k => {
-    const has = k.k === 'onb' && xs.some(x => x.n && x.lost.length);
+    const has = k.k === 'onb' && xs.some(x => x.n && Object.keys(x.seen).length);
     const lab = has ? `<button class="sx-rowbtn" data-spr-row="${k.k}" aria-expanded="${SPR.open === k.k}">${sprChev(SPR.open === k.k)}${k.t}</button>` : k.t;
     const vals = xs.map(x => sprPct(x.kpi[k.k] || 0, x.n));
     const cells = vals.map((v, i) => mirror ? sprSide(v, v / max, i, i ? 'sx-r' : 'sx-l') : sprColCell(v, v / max, i));
@@ -191,42 +192,17 @@ function sprNumbers(c = sprCols()) {
 }
 
 // ── Passi delle domande: dove si fermano le persone ──
-const sprStepOfPlace = p => SPR.L.step[p] ? p : (SPR.L.step[SPR.L.view[p]] ? SPR.L.view[p] : null);
 const sprStepsOf = b => (b.steps || []).map(s => s.step);
-function sprStepOrder(x) {
-  // Ordine di riferimento: il ramo della colonna, poi tutte le dichiarazioni dalla più completa.
-  const decls = (SPR.decls || []).map(sprStepsOf).sort((a, b) => b.length - a.length);
-  const lists = x.branch ? [sprStepsOf(x.branch), ...decls] : decls;
-  const out = [];
-  lists.forEach(l => { let at = -1; l.forEach(s => { const i = out.indexOf(s); if (i >= 0) { at = i; return; } out.splice(at + 1, 0, s); at++; }); });
-  return out;
+// Una sola lista di passi per tutte le colonne: il ramo della prima colonna che ne ha uno; se nessuna lo ha scritto, la dichiarazione più completa.
+function sprRefSteps(xs) {
+  const x = xs.find(x => x.branch);
+  return x ? sprStepsOf(x.branch) : ((SPR.decls || []).map(sprStepsOf).sort((a, b) => b.length - a.length)[0] || []);
 }
-// Per ogni colonna: quanti arrivano a ogni passo e quanti si fermano lì, su 100; ognuna conta nel proprio ordine.
-function sprQuestionSteps(xs, ref) {
-  const keyOf = p => p === 'Welcome' ? 'Welcome' : (sprStepOfPlace(p) || p);
-  const stops = xs.map(x => { const m = {}; x.lost.forEach(([p, n]) => { const k = keyOf(p); m[k] = (m[k] || 0) + n; }); return m; });
-  // Tutti i passi: il ramo intero; senza ramo scritto, i passi ricavati fino all'ultimo in cui qualcuno si ferma.
-  const ownList = (x, i) => {
-    const o = sprStepOrder(x), extra = Object.keys(stops[i]).filter(k => k !== 'Welcome' && !o.includes(k));
-    if (x.branch) return ['Welcome', ...extra, ...sprStepsOf(x.branch)];
-    const list = ['Welcome', ...extra, ...o];
-    const last = Math.max(0, ...list.map((k, j) => stops[i][k] ? j : 0));
-    return list.slice(0, last + 1);
-  };
-  const lists = xs.map((x, i) => x.n ? ownList(x, i) : null);
-  const per = xs.map((x, i) => {
-    if (!lists[i]) return null;
-    const m = {}; let gone = 0;
-    lists[i].forEach(k => { const st = stops[i][k] || 0, av = sprPct(x.n - gone, x.n); m[k] = { a: av, d: av - sprPct(x.n - gone - st, x.n) }; gone += st; });
-    return { m, end: sprPct(x.n - gone, x.n) };
-  });
-  // Righe: l'elenco di riferimento, poi i passi che ha solo un'altra colonna, dopo l'ultimo passo comune che li precede.
-  const ri = Math.max(0, xs.indexOf(ref)), order = [lists[ri], ...lists.filter((l, i) => i !== ri)].filter(Boolean);
-  const keys = [];
-  order.forEach(l => { let at = -1; l.forEach(k => { const i = keys.indexOf(k); if (i >= 0) { at = i; return; } keys.splice(at + 1, 0, k); at++; }); });
-  return { rows: keys.map(k => [k, per.map(p => p && p.m[k] || null)]), end: per.map(p => p ? p.end : null) };
+// Per ogni passo della lista, su 100 entrati: le persone che vedono la sua schermata (la corrispondenza passo-evento sta nel DB).
+function sprQuestionSteps(xs) {
+  return sprRefSteps(xs).map(k => [k, xs.map(x => x.n && Object.keys(x.seen).length ? { a: sprPct(x.seen[k] || 0, x.n), d: 0 } : null)]);
 }
-const sprStepLabel = k => k === 'Welcome' ? SPR.L.view.Welcome : (SPR.L.step[k] || SPR.L.view[k] || k);
+const sprStepLabel = k => SPR.L.step[k] || k;
 function sprFcell(v, i, side, cs) {
   if (!v) return `<div class="sx-fc ${side}"></div>`;
   const solid = (v.a - v.d) / 100, tip = v.d / 100, s = `background:${cs ? cs[i] : sprColor(i)}`;
@@ -244,9 +220,8 @@ function sprFgrid(n, mirror, rows, cs) {
   return `<div class="sx-g ${mirror ? 'sx-m' : 'sx-k'}" style="--n:${n}">${body}</div>`;
 }
 function sprFunnel(c, xs, mirror) {
-  const q = sprQuestionSteps(xs, xs[0]);
-  const rows = q.rows.map(([k, cells]) => ({ label: sprStepLabel(k), cells }));
-  rows.push({ label: 'Fine', cells: q.end.map(v => v == null ? null : { a: v, d: 0 }) });
+  const rows = sprQuestionSteps(xs).map(([k, cells]) => ({ label: sprStepLabel(k), cells }));
+  rows.push({ label: 'Finisce le domande', cells: xs.map(x => x.n ? { a: sprPct(x.kpi.onb || 0, x.n), d: 0 } : null) });
   return `<div class="sx-fbox" style="grid-column:1/-1">${sprFgrid(c.length, mirror, rows)}</div>`;
 }
 
@@ -261,14 +236,14 @@ function sprRamo() {
   const groups = [];
   sprCols().forEach((id, i) => { const u = SPR.units[id], k = u.branch ? u.branch.id + '@' + u.branch.version : '';
     let g = groups.find(g => g.k === k); if (!g) groups.push(g = { k, b: u.branch, ids: [], idx: [] }); g.ids.push(id); g.idx.push(i); });
-  const xs = groups.map(g => { const us = g.ids.map(id => SPR.units[id]), kpi = {}, lost = {};
-    us.forEach(u => { Object.entries(u.kpi).forEach(([k, v]) => kpi[k] = (kpi[k] || 0) + v); u.lost.forEach(([p, n]) => lost[p] = (lost[p] || 0) + n); });
-    return { branch: g.b, n: us.reduce((s, u) => s + u.n, 0), kpi, lost: Object.entries(lost) }; });
+  const xs = groups.map(g => { const us = g.ids.map(id => SPR.units[id]), kpi = {};
+    us.forEach(u => { Object.entries(u.kpi).forEach(([k, v]) => kpi[k] = (kpi[k] || 0) + v); });
+    return { branch: g.b, n: us.reduce((s, u) => s + u.n, 0), kpi, seen: sprSumMaps(us.map(u => u.seen)) }; });
   const cs = groups.map(g => sprColor(g.idx[0])), mirror = groups.length === 2;
   const refX = xs.find(x => x.branch && x.n);
   if (!refX) return '';
-  const q = sprQuestionSteps(xs, refX), val = (x, key) => x.n ? sprPct(x.kpi[key] || 0, x.n) : null;
-  const lines = q.rows.map(([k, cells]) => ({ block: 'Domande', label: sprStepLabel(k), cells: cells.map(v => v && { a: v.a, d: v.d, fixed: true }) }));
+  const val = (x, key) => x.n ? sprPct(x.kpi[key] || 0, x.n) : null;
+  const lines = sprQuestionSteps(xs).map(([k, cells]) => ({ block: 'Domande', label: sprStepLabel(k), cells: cells.map(v => v && { a: v.a, d: v.d, fixed: true }) }));
   lines.push({ block: 'Domande', label: 'Finisce le domande', cells: xs.map(x => x.n ? { a: val(x, 'onb') } : null) });
   const g = (refX.branch.journey || {}).guided_action;
   if (g) lines.push({ block: 'Primo uso', label: SPR.L.guidedDo[g], cells: xs.map(x => x.n && (!x.branch || (x.branch.journey || {}).guided_action === g) ? { a: val(x, SPR.L.guidedKpi[g]) } : null) });
