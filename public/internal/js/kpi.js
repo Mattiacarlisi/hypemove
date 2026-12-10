@@ -444,7 +444,7 @@ let state = {
   rvVoices: null,              // voci del menu da kpi_retention_voices
   rvSp: null, rvVs: [],        // sprint attivo e sprint di confronto
   rvData: {},                  // { [evento]: { [sprintId]: riga di kpi_retention_event_daily } }
-  rvEvOpen: false, rvSpOpen: null, rvSpQ: '',
+  rvEvOpen: false, rvSpOpen: null,
   retDLoading: false, retDError: null,
   overviewKeys: loadLS(LS_OV, DEF_OV_KEYS),
   funnelConfig: JSON.parse(JSON.stringify(DEF_FUN_CFG)),
@@ -1359,10 +1359,87 @@ async function fetchSprints() {
     const res = await sb.from('sprints').select('*').order('inizio', { ascending: false });
     if (res.error) throw res.error;
     state.sprints = res.data || [];
+    state.sgList = await SprintGrid.load(sb);
   } catch (e) { console.error('fetchSprints', e); }
   state.sprintsLoading = false;
   render();
 }
+
+// ── Selettore di sprint comune: una pillola che apre la griglia SprintGrid ──
+// cfg: { label, grid: opzioni di SprintGrid (mode, selected, max, extras, variants, canPick), onChange(keys, key) }.
+// Una chiave è il numero dello sprint ('24'); sprintOfKey/keyOfSprint la legano alla riga di `state.sprints`.
+const SG = { open: null, cfg: {}, ui: [] };
+const SG_CHEV = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+const keyOfSprint = s => (s && s.number != null ? String(s.number) : null);
+const sprintOfKey = key => state.sprints.find(s => keyOfSprint(s) === String(parseInt(key, 10)));
+function sgPicker(id, cfg) {
+  SG.cfg[id] = cfg;
+  const open = SG.open === id;
+  return `<div class="pt-pillwrap sg-wrap"><button class="pt-pill" data-sg-toggle="${id}" aria-haspopup="true" aria-expanded="${open}"><span>${esc(cfg.label)}</span>${SG_CHEV}</button>${open ? `<div class="rv-menu sg-host" data-sg-host="${id}"></div>` : ''}</div>`;
+}
+function sgInline(id, cfg) {
+  SG.cfg[id] = cfg;
+  return `<div class="sg-inline" data-sg-host="${id}"></div>`;
+}
+function attachSgPickers() {
+  SG.ui.forEach(u => u.destroy());
+  SG.ui = [];
+  if (!state.sgList) return;
+  document.querySelectorAll('[data-sg-host]').forEach(host => {
+    const c = SG.cfg[host.dataset.sgHost];
+    if (!c) return;
+    const grid = Object.assign({ mode: 'single', variants: false }, c.grid);
+    SG.ui.push(SprintGrid.mount(host, Object.assign({ sprints: state.sgList }, grid, {
+      onChange: (keys, key) => { if (grid.mode !== 'multi') SG.open = null; c.onChange(keys, key); }
+    })));
+  });
+}
+// Più sprint a confronto: la pillola mostra quanti ne hai scelti, la griglia li segna; ogni scelta aggiunge o toglie lo sprint in state[arr].
+function sgMulti(id, arr) {
+  const sel = state[arr];
+  return sgPicker(id, {
+    label: sel.length ? sel.length + ' sprint' : 'Scegli gli sprint',
+    grid: { mode: 'multi', selected: state.sprints.filter(s => sel.includes(s.id)).map(keyOfSprint).filter(Boolean) },
+    onChange: (keys, key) => {
+      const sp = sprintOfKey(key);
+      if (!sp) return;
+      const i = sel.indexOf(sp.id);
+      if (i === -1) sel.push(sp.id); else sel.splice(i, 1);
+      render();
+    }
+  });
+}
+// Scelta di uno sprint oppure «Periodo libero» (pagine Retention e Premium): l'azione dopo la scelta resta quella di prima.
+const SG_FREE = { key: 'free', label: 'Periodo libero', icon: 'calendar' };
+function sgSprintOrFree(page, sprintId) {
+  const cur = state.sprints.find(s => s.id === sprintId);
+  return sgPicker(page, {
+    label: cur ? cur.nome + ((cur.inizio_ora || cur.fine_ora) ? ' ⏱' : '') : 'Periodo libero',
+    grid: { selected: [cur ? keyOfSprint(cur) : 'free'].filter(Boolean), extras: [SG_FREE] },
+    onChange: (keys, key) => {
+      const sprint = key === 'free' ? null : sprintOfKey(key);
+      if (page === 'ret') {
+        state.retSprintId = sprint ? sprint.id : '';
+        if (sprint) { state.retFrom = sprint.inizio; state.retTo = sprint.fine; }
+        state.retention = null;
+        fetchRetention();
+      } else {
+        state.premiumSprintId = sprint ? sprint.id : '';
+        if (sprint) { state.premiumFrom = sprint.inizio; state.premiumTo = sprint.fine; }
+        state.premiumData = null;
+        fetchPremium();
+        fetchCreativesAudit();
+        fetchPaywallPurchases();
+      }
+    }
+  });
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-sg-toggle]');
+  if (t) { SG.open = SG.open === t.dataset.sgToggle ? null : t.dataset.sgToggle; render(); return; }
+  if (SG.open && !e.target.closest('.sg-wrap')) { SG.open = null; render(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && SG.open) { SG.open = null; render(); } });
 
 // Funnel salvati/nominati — caricati dal DB (funnel_definitions). Un tempo vivevano in localStorage
 // (hm_saved_funnels_v1): alla prima esecuzione li migriamo nel DB e svuotiamo la chiave, così diventano
@@ -5165,6 +5242,16 @@ function funnelPickerMenu() {
     </div>`;
 }
 
+function applyFunnelPeriod({ from, to, sprintId }) {
+  state.funnelFrom = from;
+  state.funnelTo = to;
+  state.funnelSprintId = sprintId || '';
+  if (state.funnelMode === 'event') { fetchEventFunnel(); return; }
+  if (state.funnelMode === 'activation') { fetchActivation(); return; }
+  state.funnel = null;
+  fetchFunnel();
+}
+
 // Periodi rapidi: Oggi, Ieri, sprint in corso, sprint precedente. Il resto sta sotto «Altro periodo».
 function funnelPeriodBar() {
   const act = state.funnelMode === 'activation';
@@ -5195,10 +5282,14 @@ function funnelPeriodBar() {
         <input type="date" id="funnel-to" value="${state.funnelTo}" aria-label="Al">
         <button id="${calcId}" class="fn-calc" data-fn-close>Calcola</button>
       </div>
-      ${rest.length ? `<div class="fn-hr"></div><div class="fn-sub">Altri sprint</div>` + rest.map(s => `
-        <button class="st-opt${state.funnelSprintId === s.id ? ' st-act' : ''}" data-fn-sprint="${s.id}" data-fn-close>
-          <span class="st-optl">${esc(fnSprintLabel(s))}</span><span class="st-optd">${fnDM(s.inizio)}–${fnDM(s.fine)}</span>
-        </button>`).join('') : ''}
+      ${state.sprints.length ? `<div class="fn-hr"></div>${sgInline('funnel', {
+        grid: { selected: [keyOfSprint(state.sprints.find(x => x.id === state.funnelSprintId))].filter(Boolean) },
+        onChange: (keys, key) => {
+          const sp = sprintOfKey(key);
+          state.funnelMenu = null;
+          if (sp) applyFunnelPeriod({ from: sp.inizio, to: sp.fine, sprintId: sp.id }); else render();
+        }
+      })}` : ''}
     </div>` : '';
   return `<div class="fn-per">
       ${seg ? `<div class="fn-seg" role="group" aria-label="Periodo">${seg}</div>` : ''}
@@ -6279,14 +6370,7 @@ function sprintEventFunnelSection() {
     </div>`;
   if (!isOpen) return `<div class="card" style="margin-top:16px">${headerEl}</div>`;
 
-  const chips = state.sprints.map((s, i) => {
-    const on = state.sprintEventSel.includes(s.id);
-    const color = SPRINT_COLORS[i % SPRINT_COLORS.length];
-    return `<button class="sprint-event-chip" data-id="${s.id}"
-      style="cursor:pointer;padding:5px 14px;font-size:12px;font-weight:600;border-radius:20px;border:1.5px solid;display:inline-flex;align-items:center;gap:6px;transition:all .15s;
-        ${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : 'background:var(--surface2);border-color:#3a3a55;color:var(--text)'}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span>${on ? '✓ ' : ''}${s.nome}</button>`;
-  }).join('');
+  const chips = sgMulti('sprint-event', 'sprintEventSel');
 
   const hasData = Object.keys(state.sprintEventData).length > 0;
   const cmpBody = state.sprintEventLoading
@@ -6876,10 +6960,7 @@ function pageRetentionWeekly() {
     <div class="filter-bar" style="margin-bottom:20px;flex-wrap:wrap;gap:10px">
       ${state.sprints.length ? `
       <span class="filter-label">Sprint</span>
-      <select id="ret-sprint-sel" class="form-select" style="font-size:12px;padding:5px 10px;width:150px">
-        <option value="" ${!state.retSprintId ? 'selected' : ''}>— Periodo libero —</option>
-        ${state.sprints.map(s => `<option value="${s.id}" ${state.retSprintId === s.id ? 'selected' : ''}>${s.nome}${(s.inizio_ora || s.fine_ora) ? ' ⏱' : ''}</option>`).join('')}
-      </select>
+      ${sgSprintOrFree('ret', state.retSprintId)}
       <div class="filter-sep"></div>` : ''}
       <span class="filter-label">Iscrizione</span>
       <input type="date" id="ret-from" class="form-input" value="${state.retFrom}"
@@ -6977,16 +7058,26 @@ function rvEvList() {
   return (state.rvVoices || []).map(x => `<button class="${x.evento === state.rvEvent ? 'on' : ''}" data-rv-ev="${esc(x.evento)}"><div class="t">${esc(x.etichetta)}</div></button>`).join('');
 }
 
-function rvSpList(mode) {
-  const q = state.rvSpQ.trim().toLowerCase();
-  const rows = (state.retDSprints || []).filter(r => (!q || r.nome.toLowerCase().includes(q)) && !(mode === 'vs' && (r.sprint_id === state.rvSp || state.rvVs.includes(r.sprint_id))));
-  return rows.length ? rows.map(r => {
-    const young = Number(r.max_day) < 1, off = mode === 'vs' && young;
-    return `<button class="${mode === 'sp' && r.sprint_id === state.rvSp ? 'on' : ''}" ${off ? 'disabled' : ''} data-rv-${mode}="${r.sprint_id}"><div class="t">${esc(r.nome)}</div><div class="d">${rvDate(r.inizio)} → ${rvDate(r.fine)} · ${r.first_opens} persone${young ? ' · troppo giovane' : ''}</div></button>`;
-  }).join('') : `<div class="rv-grp" style="text-transform:none">Nessuno sprint con «${esc(q)}»</div>`;
-}
-
-const rvSpMenu = mode => state.rvSpOpen === mode ? `<div class="rv-menu"><input class="rv-search" id="rv-ssearch" data-mode="${mode}" placeholder="Cerca fra ${(state.retDSprints || []).length} sprint…" value="${esc(state.rvSpQ)}"><div class="rv-list" id="rv-slist">${rvSpList(mode)}</div></div>` : '';
+// Sprint attivo e sprint di confronto: la griglia comune. Per il confronto si spengono lo sprint attivo, quelli già scelti e quelli con meno di un giorno di dati.
+const rvKeyOf = id => keyOfSprint(state.sprints.find(s => s.id === id));
+const rvIdOfKey = key => ((state.retDSprints || []).find(r => rvKeyOf(r.sprint_id) === String(parseInt(key, 10))) || {}).sprint_id;
+const rvSpMenu = mode => state.rvSpOpen !== mode ? '' : `<div class="rv-menu sg-host">${sgInline('rv-' + mode, {
+  grid: {
+    selected: mode === 'sp' ? [rvKeyOf(state.rvSp)].filter(Boolean) : [],
+    canPick: key => {
+      const id = rvIdOfKey(key);
+      if (!id) return false;
+      return mode === 'sp' || (id !== state.rvSp && !state.rvVs.includes(id) && !(Number(rvSprint(id).max_day) < 1));
+    }
+  },
+  onChange: (keys, key) => {
+    const id = rvIdOfKey(key);
+    if (!id) return;
+    if (mode === 'sp') { state.rvSp = id; state.rvVs = state.rvVs.filter(v => v !== id); } else state.rvVs = [...state.rvVs, id];
+    state.rvSpOpen = null;
+    fetchRetentionDaily();
+  }
+})}</div>`;
 
 function rvCtl() {
   const c = rvCur(), sp = rvSprint(state.rvSp);
@@ -7037,24 +7128,17 @@ function rvChart() {
 
 // Gestori a livello di documento, registrati una volta: la vista si ridisegna con render()
 // e le ricerche aggiornano solo la lista, così il campo non perde il fuoco.
-document.addEventListener('input', e => {
-  if (e.target.id === 'rv-ssearch') { state.rvSpQ = e.target.value; document.getElementById('rv-slist').innerHTML = rvSpList(e.target.dataset.mode); }
-});
-const rvRefocus = () => { const i = document.getElementById('rv-ssearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
 document.addEventListener('click', e => {
   if (state.page !== 'retention' || state.retView !== 'day') return;
-  if (e.target.id === 'rv-ssearch') return;
-  const t = e.target.closest('[data-rv-ev],[data-rv-sp],[data-rv-vs],[data-rv-evopen],[data-rv-spopen],[data-rv-rm],[data-rv-retry]');
+  const t = e.target.closest('[data-rv-ev],[data-rv-evopen],[data-rv-spopen],[data-rv-rm],[data-rv-retry]');
   if (!t) { if ((state.rvEvOpen || state.rvSpOpen) && !e.target.closest('.rv-menu')) { state.rvEvOpen = false; state.rvSpOpen = null; render(); } return; }
   if (t.disabled) return;
   const d = t.dataset;
-  if ('rvEvopen' in d) { state.rvEvOpen = !state.rvEvOpen; state.rvSpOpen = null; render(); return rvRefocus(); }
-  if (d.rvSpopen) { state.rvSpOpen = state.rvSpOpen === d.rvSpopen ? null : d.rvSpopen; state.rvEvOpen = false; state.rvSpQ = ''; render(); return rvRefocus(); }
+  if ('rvEvopen' in d) { state.rvEvOpen = !state.rvEvOpen; state.rvSpOpen = null; render(); return; }
+  if (d.rvSpopen) { state.rvSpOpen = state.rvSpOpen === d.rvSpopen ? null : d.rvSpopen; state.rvEvOpen = false; render(); return; }
   if (d.rvRm) { state.rvVs = state.rvVs.filter(x => x !== d.rvRm); return render(); }
   if ('rvRetry' in d) return fetchRetentionDaily();
   if (d.rvEv) { state.rvEvent = d.rvEv; state.rvEvOpen = false; }
-  else if (d.rvSp) { state.rvSp = d.rvSp; state.rvVs = state.rvVs.filter(v => v !== d.rvSp); state.rvSpOpen = null; }
-  else if (d.rvVs) { state.rvVs = [...state.rvVs, d.rvVs]; state.rvSpOpen = null; }
   fetchRetentionDaily();
 });
 document.addEventListener('mousemove', e => {
@@ -7381,10 +7465,7 @@ function premiumHeaderBar() {
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         ${state.sprints.length ? `
         <span class="filter-label">Sprint</span>
-        <select id="premium-sprint-sel" class="form-input" style="width:150px;padding:5px 10px;font-size:12px">
-          <option value="" ${!state.premiumSprintId ? 'selected' : ''}>— Periodo libero —</option>
-          ${state.sprints.map(s => `<option value="${s.id}" ${state.premiumSprintId === s.id ? 'selected' : ''}>${s.nome}${(s.inizio_ora || s.fine_ora) ? ' ⏱' : ''}</option>`).join('')}
-        </select>` : ''}
+        ${sgSprintOrFree('premium', state.premiumSprintId)}` : ''}
         <span class="filter-label">Periodo</span>
         <input type="date" id="premium-from" class="form-input" value="${state.premiumFrom}"
           style="width:145px;padding:5px 10px;font-size:12px">
@@ -9761,15 +9842,7 @@ function premiumAttemptsChartCard() {
   const modeBtn = (key, label) =>
     `<button class="filter-btn attempts-mode${mode === key ? ' active' : ''}" data-mode="${key}">${label}</button>`;
 
-  const chips = state.sprints.map(s => {
-    const on = state.attemptsChartSel.includes(s.id);
-    return `<button class="attempts-chip" data-id="${s.id}" aria-pressed="${on}"
-      style="cursor:pointer;padding:5px 12px;font-size:12px;font-weight:600;border-radius:20px;border:1.5px solid;display:inline-flex;align-items:center;gap:6px;
-        ${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : 'background:var(--surface2);border-color:#3a3a55;color:var(--muted)'}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${attemptsSprintColor(s)};flex-shrink:0;${on ? '' : 'opacity:.45'}"></span>
-      ${esc(s.nome)}
-    </button>`;
-  }).join('');
+  const chips = sgMulti('attempts', 'attemptsChartSel');
 
   const th = (label, on) => `<th style="padding:6px 8px;font-weight:500;${on ? 'color:var(--text)' : ''}">${label}</th>`;
   const table = rows.length ? `<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:18px">
@@ -9824,14 +9897,7 @@ function attachAttemptsChartEvents() {
   }
   document.querySelectorAll('.attempts-mode').forEach(el =>
     el.addEventListener('click', () => { state.attemptsChartMode = el.dataset.mode; render(); }));
-  document.querySelectorAll('.attempts-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id = el.dataset.id;
-      const i = state.attemptsChartSel.indexOf(id);
-      if (i === -1) state.attemptsChartSel.push(id); else state.attemptsChartSel.splice(i, 1);
-      render();
-    }));
-  if (document.querySelector('.attempts-chip')) ensureAttemptsChartData();
+  if (document.querySelector('[data-sg-toggle="attempts"]')) ensureAttemptsChartData();
 
   const wrap = document.getElementById('attempts-chart-wrap');
   const tip = document.getElementById('attempts-tip');
@@ -9884,16 +9950,7 @@ function sprintPremiumFunnelSection() {
     return headerEl;
   }
 
-  const chips = state.sprints.map((s, i) => {
-    const on    = state.sprintPremiumFunnelSel.includes(s.id);
-    const color = SPRINT_COLORS[i % SPRINT_COLORS.length];
-    return `<button class="sprint-premium-funnel-chip" data-id="${s.id}"
-      style="cursor:pointer;padding:5px 14px;font-size:12px;font-weight:600;border-radius:20px;border:1.5px solid;display:inline-flex;align-items:center;gap:6px;transition:all .15s;
-        ${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : 'background:var(--surface2);border-color:#3a3a55;color:var(--text)'}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span>
-      ${on ? '✓ ' : ''}${s.nome}
-    </button>`;
-  }).join('');
+  const chips = sgMulti('sprint-premium-funnel', 'sprintPremiumFunnelSel');
 
   const hasData = Object.keys(state.sprintPremiumFunnelData).length > 0;
   const body = state.sprintPremiumFunnelLoading
@@ -10495,16 +10552,7 @@ function sprintFunnelSection() {
     return `<div class="card" style="margin-top:16px;padding:14px 20px">${headerEl}</div>`;
   }
 
-  const chips = state.sprints.map((s, i) => {
-    const on    = state.sprintFunnelSel.includes(s.id);
-    const color = SPRINT_COLORS[i % SPRINT_COLORS.length];
-    return `<button class="sprint-funnel-chip" data-id="${s.id}"
-      style="cursor:pointer;padding:5px 14px;font-size:12px;font-weight:600;border-radius:20px;border:1.5px solid;display:inline-flex;align-items:center;gap:6px;transition:all .15s;
-        ${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : 'background:var(--surface2);border-color:#3a3a55;color:var(--text)'}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span>
-      ${on ? '✓ ' : ''}${s.nome}
-    </button>`;
-  }).join('');
+  const chips = sgMulti('sprint-funnel', 'sprintFunnelSel');
 
   const hasData = Object.keys(state.sprintFunnelData).length > 0;
   const body = state.sprintFunnelLoading
@@ -10612,16 +10660,7 @@ function sprintRetSection() {
     return `<div class="card" style="margin-top:16px;padding:14px 20px">${headerEl}</div>`;
   }
 
-  const chips = state.sprints.map((s, i) => {
-    const on    = state.sprintRetSel.includes(s.id);
-    const color = SPRINT_COLORS[i % SPRINT_COLORS.length];
-    return `<button class="sprint-ret-chip" data-id="${s.id}"
-      style="cursor:pointer;padding:5px 14px;font-size:12px;font-weight:600;border-radius:20px;border:1.5px solid;display:inline-flex;align-items:center;gap:6px;transition:all .15s;
-        ${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : 'background:var(--surface2);border-color:#3a3a55;color:var(--text)'}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${color};flex-shrink:0"></span>
-      ${on ? '✓ ' : ''}${s.nome}
-    </button>`;
-  }).join('');
+  const chips = sgMulti('sprint-ret', 'sprintRetSel');
 
   const effMin   = state.sprintRetCustom ? state.sprintRetMin   : state.retMin;
   const effWeeks = state.sprintRetCustom ? state.sprintRetWeeks : state.retWeeks;
@@ -11512,10 +11551,7 @@ function pageMetaAds() {
       ? '<div style="font-size:12px;color:var(--muted)">Nessuno sprint disponibile.</div>'
       : '<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Seleziona gli sprint per vedere le metriche Meta ADS in quei periodi.</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
-        sprints.map(s => {
-          const sel = state.metaSprintSel.includes(String(s.id));
-          return '<button class="meta-sprint-chip" data-sprint-id="' + s.id + '" style="padding:5px 12px;font-size:12px;border-radius:20px;border:1px solid ' + (sel ? 'var(--accent)' : 'var(--border)') + ';background:' + (sel ? 'var(--accent)' : 'transparent') + ';color:' + (sel ? '#fff' : 'var(--fg)') + ';cursor:pointer">' + s.nome + ' <span style="font-size:10px;opacity:.7">' + s.inizio + ' → ' + s.fine + '</span></button>';
-        }).join('') +
+        sgMulti('meta-sprint', 'metaSprintSel') +
         '</div>' +
         (state.metaSprintSel.length > 0 ? '<button id="meta-sprint-calc" class="btn-primary" style="font-size:12px;padding:6px 14px;margin-bottom:12px">' + (state.metaSprintLoading ? 'Caricamento…' : 'Calcola') + '</button>' : '') +
         (state.metaSprintSel.length > 0 && !state.metaSprintLoading && Object.keys(state.metaSprintData).length > 0 ? (() => {
@@ -11628,6 +11664,7 @@ function attachEvents() {
   attachSprintActivation();
   attachActivationSprint();
   attachSprintPage();
+  attachSgPickers();
   attachGoal();
   document.querySelectorAll('[data-growth-range]').forEach(el =>
     el.addEventListener('click', () => { state.growthRange = +el.dataset.growthRange; render(); }));
@@ -11656,13 +11693,6 @@ function attachEvents() {
     }));
 
   // Retention
-  document.getElementById('ret-sprint-sel')?.addEventListener('change', e => {
-    state.retSprintId = e.target.value; // '' = periodo libero
-    const sprint = state.sprints.find(s => s.id === e.target.value);
-    if (sprint) { state.retFrom = sprint.inizio; state.retTo = sprint.fine; }
-    state.retention = null;
-    fetchRetention();
-  });
   document.getElementById('ret-apply')?.addEventListener('click', () => {
     const from = document.getElementById('ret-from')?.value;
     const to   = document.getElementById('ret-to')?.value;
@@ -11763,15 +11793,6 @@ function attachEvents() {
     render();
   });
   // Un periodo scelto dalla testata: oggi/ieri (periodo libero) o uno sprint. Calcola subito.
-  const applyFunnelPeriod = ({ from, to, sprintId }) => {
-    state.funnelFrom = from;
-    state.funnelTo = to;
-    state.funnelSprintId = sprintId || '';
-    if (state.funnelMode === 'event') { fetchEventFunnel(); return; }
-    if (state.funnelMode === 'activation') { fetchActivation(); return; }
-    state.funnel = null;
-    fetchFunnel();
-  };
   document.getElementById('fn-per-today')?.addEventListener('click', () => applyFunnelPeriod(eventFunnelPresetRange('today')));
   document.getElementById('fn-per-yesterday')?.addEventListener('click', () => applyFunnelPeriod(eventFunnelPresetRange('yesterday')));
   document.querySelectorAll('[data-fn-sprint]').forEach(el =>
@@ -12326,13 +12347,6 @@ function attachEvents() {
   document.getElementById('sprint-event-toggle')?.addEventListener('click', () => {
     state.sprintEventOpen = !state.sprintEventOpen; render();
   });
-  document.querySelectorAll('.sprint-event-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id = el.dataset.id;
-      const idx = state.sprintEventSel.indexOf(id);
-      if (idx === -1) state.sprintEventSel.push(id); else state.sprintEventSel.splice(idx, 1);
-      render();
-    }));
   document.getElementById('sprint-event-calc')?.addEventListener('click', fetchSprintEventFunnel);
 
   // Card Parametri — apri/chiudi + override esclusioni v2 (ricalcolo immediato del funnel)
@@ -12702,14 +12716,6 @@ function attachEvents() {
     state.sprintFunnelHiddenSteps = [];
     render();
   });
-  document.querySelectorAll('.sprint-funnel-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id  = el.dataset.id;
-      const idx = state.sprintFunnelSel.indexOf(id);
-      if (idx === -1) state.sprintFunnelSel.push(id);
-      else state.sprintFunnelSel.splice(idx, 1);
-      render();
-    }));
   document.getElementById('sprint-funnel-calc')?.addEventListener('click', fetchSprintFunnel);
   // Flag "% dall'inizio" — una preferenza sola per tutti i confronti sprint (catalogo, eventi,
   // Premium, AI): la spunti dove sei e vale ovunque. Solo visualizzazione: i dati ci sono già.
@@ -12810,14 +12816,6 @@ function attachEvents() {
   });
 
   // Meta ADS — sprint chip selection
-  document.querySelectorAll('.meta-sprint-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id  = el.dataset.sprintId;
-      const idx = state.metaSprintSel.indexOf(id);
-      if (idx === -1) state.metaSprintSel.push(id);
-      else state.metaSprintSel.splice(idx, 1);
-      render();
-    }));
 
   // Meta ADS — sprint calcola
   document.getElementById('meta-sprint-calc')?.addEventListener('click', fetchMetaSprintData);
@@ -12831,14 +12829,6 @@ function attachEvents() {
     state.sprintRetOpen = !state.sprintRetOpen;
     render();
   });
-  document.querySelectorAll('.sprint-ret-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id  = el.dataset.id;
-      const idx = state.sprintRetSel.indexOf(id);
-      if (idx === -1) state.sprintRetSel.push(id);
-      else state.sprintRetSel.splice(idx, 1);
-      render();
-    }));
   document.getElementById('sprint-ret-customize')?.addEventListener('click', () => {
     state.sprintRetCustom  = true;
     state.sprintRetMin     = state.retMin;
@@ -13022,15 +13012,6 @@ function attachEvents() {
   document.getElementById('fdp-name')?.addEventListener('change', (e) => { state.fdpName = e.target.value; fetchFirstDayPath(); });
 
   // Premium
-  document.getElementById('premium-sprint-sel')?.addEventListener('change', e => {
-    state.premiumSprintId = e.target.value; // '' = periodo libero
-    const sprint = state.sprints.find(s => s.id === e.target.value);
-    if (sprint) { state.premiumFrom = sprint.inizio; state.premiumTo = sprint.fine; }
-    state.premiumData = null;
-    fetchPremium();
-    fetchCreativesAudit();
-    fetchPaywallPurchases();
-  });
   document.getElementById('premium-apply')?.addEventListener('click', () => {
     const from   = document.getElementById('premium-from')?.value;
     const to     = document.getElementById('premium-to')?.value;
@@ -13209,14 +13190,6 @@ function attachEvents() {
     state.sprintPremiumFunnelOpen = !state.sprintPremiumFunnelOpen;
     render();
   });
-  document.querySelectorAll('.sprint-premium-funnel-chip').forEach(el =>
-    el.addEventListener('click', () => {
-      const id  = el.dataset.id;
-      const idx = state.sprintPremiumFunnelSel.indexOf(id);
-      if (idx === -1) state.sprintPremiumFunnelSel.push(id);
-      else state.sprintPremiumFunnelSel.splice(idx, 1);
-      render();
-    }));
   document.getElementById('sprint-premium-funnel-calc')?.addEventListener('click', fetchSprintPremiumFunnel);
 
   document.querySelectorAll('[data-source-tab]').forEach(btn => {

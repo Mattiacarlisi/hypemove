@@ -1343,3 +1343,7 @@
   .kc-pulse, .kc-fade { animation: none; }
 }
 .nav-item .icon svg { display: block; margin: 0 auto; }
+
+/* Selettore di sprint comune (pillola + griglia SprintGrid): funziona anche fuori da .rv */
+.sg-host { --rv-card2:#22262f; --rv-line:#2a2f3a; --rv-muted:#8b93a7; width:auto; padding:10px; overflow:visible; z-index:40; text-align:left; color:#fff; }
+.sg-wrap { display:inline-block; }
