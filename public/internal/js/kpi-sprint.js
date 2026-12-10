@@ -84,7 +84,7 @@ function sprWhole(us, number) {
 const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint === num && !SPR.units[id].whole)
   .sort((a, b) => (SPR.units[a].variant || '').localeCompare(SPR.units[b].variant || ''));
 const sprCols = () => [...sprIdsOf(SPR.sprint), ...SPR.added].slice(0, 4);
-const sprSigla = id => { const x = SPR.units[id]; return x.variant ? id : String(x.sprint); };
+const sprSigla = id => { const x = SPR.units[id]; return x.sigla || (x.variant ? id : String(x.sprint)); };
 
 async function sprLoad(numbers) {
   const need = numbers.filter(n => !SPR.pages[n]);
@@ -173,8 +173,8 @@ function sprSide(v, w, i, side) {
 function sprColCell(v, w, i) {
   return `<div class="sx-c sx-cc"><span class="sx-n">${v}</span><span class="sx-t">${v ? `<span class="sx-b" style="width:${(w * 100).toFixed(1)}%;background:${sprColor(i)}"></span>` : ''}</span></div>`;
 }
-function sprNumbers() {
-  const c = sprCols(), xs = c.map(id => SPR.units[id]), mirror = c.length === 2;
+function sprNumbers(c = sprCols()) {
+  const xs = c.map(id => SPR.units[id]), mirror = c.length === 2;
   const max = Math.max(5, ...SPR.KPIS.flatMap(k => xs.map(x => sprPct(x.kpi[k.k] || 0, x.n))));
   const head = (id, i, side) => `<div class="sx-hd ${side}"><span class="sx-sq" style="background:${sprColor(i)}"></span>${esc(sprSigla(id))}</div>`;
   const heads = mirror ? head(c[0], 0, 'sx-l') + '<div class="sx-mid sx-unit">su 100 persone</div>' + head(c[1], 1, 'sx-r')

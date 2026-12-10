@@ -57,26 +57,6 @@ const BETA_START  = '2026-06-11';
 const TODAY       = new Date().toISOString().slice(0, 10);
 const MONTH_START = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
 
-// ── CATALOGO METRICHE ────────────────────────────────────────────────
-
-const METRICS = {
-  'users.total':       { label: 'Utenti Totali',   color: 'purple', get: d => d.users.total },
-  'users.new_7d':      { label: 'Nuovi (7g)',       color: 'green',  get: d => d.users.new_7d },
-  'users.new_30d':     { label: 'Nuovi (30g)',      color: 'green',  get: d => d.users.new_30d },
-  'users.premium':     { label: 'Premium Paganti',  color: 'amber',  get: d => d.users.premium },
-  'users.trial':       { label: 'Free Trial Attivi',color: 'amber',  get: d => d.users.trial },
-  'users.conv':        { label: 'Conv. Rate',       color: 'amber',  get: d => d.users.premium_pct + '%' },
-  'users.onboarded':   { label: 'Onboardati',       color: 'green',  get: d => d.users.onboarded },
-  'sessions.total':    { label: 'Workout Totali',   color: '',       get: d => d.sessions.total },
-  'sessions.s7d':      { label: 'Workout (7g)',     color: '',       get: d => d.sessions.sessions_7d },
-  'sessions.s30d':     { label: 'Workout (30g)',    color: '',       get: d => d.sessions.sessions_30d },
-  'sessions.duration': { label: 'Durata Media',     color: 'green',  get: d => d.sessions.avg_duration_min + ' min' },
-  'sessions.compl':    { label: 'Completamento',    color: 'green',  get: d => d.sessions.completion_pct + '%' },
-  'eng.dau':           { label: 'DAU',              color: 'amber',  get: d => d.engagement.dau },
-  'eng.wau':           { label: 'WAU',              color: 'amber',  get: d => d.engagement.wau },
-  'eng.mau':           { label: 'MAU',              color: 'amber',  get: d => d.engagement.mau },
-  'eng.streaks':       { label: 'Streak Attive',    color: 'purple', get: d => d.engagement.active_streaks },
-};
 
 const FUNNEL_LABELS = [
   'Installazioni (Google Play)',
@@ -274,7 +254,6 @@ const ONBOARDING_FUNNEL_STEPS = [
   { event: 'view_WorkoutDetail',           label: 'Apre il dettaglio del workout',    vsIdx: 15 },
 ];
 
-const LS_OV             = 'hm_overview_keys';
 const LS_SA_SEL         = 'hm_sa_sprints_v2';   // sprint scelti nella card «Attivazione per sprint» (null = tutti i principali)
 const LS_SA_PHASES      = 'hm_sa_phases_v2';    // fascia dell'atterraggio sopra il grafico: 'on' | 'off'
 const LS_SA_WIN         = 'hm_sa_win_v1';       // finestra dal primo avvio: 'd1' (24 ore) | 'd14' (14 giorni)
@@ -296,10 +275,6 @@ const META_API = 'https://graph.facebook.com/v20.0';
 const SPRINT_COLORS = ['#a78bfa', '#f97316', '#4ade80', '#22d3ee', '#f43f5e', '#fbbf24'];
 const SPRINT_DASHES = ['none', '8,4', '3,5', '10,3,3,3', '6,2'];
 
-const DEF_OV_KEYS = [
-  'users.total','users.new_7d','eng.dau','eng.wau','eng.mau',
-  'sessions.total','sessions.s7d','eng.streaks','users.premium','users.trial',
-];
 
 // vsIdx = indice nell'array funnelConfig (non il stepIdx). null = nessuna %
 // Allineato al funnel dello Sprint 7 (l'ultima versione rifinita): aggiunge paywall fine onboarding,
@@ -376,7 +351,6 @@ async function loadSettings(retry = true) {
     const { data, error } = await sb.from('kpi_settings').select('key, value');
     if (error) throw error;
     for (const row of data || []) {
-      if (row.key === 'overview_keys' && Array.isArray(row.value))    state.overviewKeys = row.value;
       if (row.key === 'meta_token'   && typeof row.value === 'string') {
         state.metaToken = row.value;
         localStorage.setItem(LS_META_TOKEN, row.value);
@@ -397,8 +371,7 @@ async function loadSettings(retry = true) {
 }
 
 function saveSetting(key, value) {
-  if (key === 'overview_keys')   localStorage.setItem(LS_OV,           JSON.stringify(value));
-  else if (key === 'funnel_cfg')   localStorage.setItem(LS_FUN,          JSON.stringify(value));
+  if (key === 'funnel_cfg')   localStorage.setItem(LS_FUN,          JSON.stringify(value));
   else if (key === 'funnel_dates') localStorage.setItem(LS_FUNNEL_DATES, JSON.stringify(value));
   else if (key === 'meta_token')   localStorage.setItem(LS_META_TOKEN,   value);
   sb.from('kpi_settings')
@@ -446,9 +419,7 @@ let state = {
   rvData: {},                  // { [evento]: { [sprintId]: riga di kpi_retention_event_daily } }
   rvEvOpen: false, rvSpOpen: null,
   retDLoading: false, retDError: null,
-  overviewKeys: loadLS(LS_OV, DEF_OV_KEYS),
   funnelConfig: JSON.parse(JSON.stringify(DEF_FUN_CFG)),
-  editingOverview: false,
   editingFunnel: false,
   funnelMode: 'catalog',       // 'catalog' = step dal catalogo fisso (kpi_funnel) · 'event' = step evento liberi (kpi_funnel_v2) · 'activation' = linguetta Attivazione (kpi_activation)
   activation: null,            // payload di kpi_activation: {funnel, by_workouts, weekly, sprint}
@@ -502,7 +473,7 @@ let state = {
   chipDragOver: null,         // indice target evidenziato durante drag
   chipReorderSaving: false,   // flag per disabilitare drag mentre stiamo salvando l'ordine
   extraCharts: null,
-  growthRange: 0, weeklyRange: 16, streakRange: 60, streakChartOpen: false,
+  growthRange: 0, weeklyRange: 16,
   // Card "Abbonamenti" (overview): dati da kpi_premium_timeline, periodo e confronto scelti qui.
   premTimeline: null, premTimelineError: null, ptlPeriod: 'sprint', ptlSprintId: null, ptlMenu: false, ptlW: 800, ptlAnimated: '',
   sprints: [], sprintsLoading: false,
@@ -2457,13 +2428,13 @@ function layout() {
   return `
     ${sidebar()}
     <div class="nav-backdrop" data-nav-close></div>
-    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' || state.page === 'sprint' ? ' main-stats' : ''}">
+    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' || state.page === 'sprint' || state.page === 'overview' ? ' main-stats' : ''}">
       <div class="mtop">
         <button class="nav-toggle" data-nav-toggle aria-label="Apri il menu">${NAV_ICON}</button>
         <span class="logo-mark">Hype<span>move</span></span>
         <span class="mtop-page">${PAGE_LABELS[state.page] || ''}</span>
       </div>
-      ${state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'sprint' ? pageSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
+      ${state.page === 'overview' ? `<div class="st-page rv ov-page">${pageOverview()}</div>` : state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'sprint' ? pageSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
         ? `<div class="st-page fn-page" id="fn-page">${pageFunnel()}${funnelParamsDrawer()}</div>`
         : `<div class="page-header" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div class="page-head-l">
@@ -2740,6 +2711,8 @@ function ptSprints() {
 
 // Periodo scelto: { from, to (null = fino a oggi), t0/t1 (confini con l'ora), sprints, sprint }.
 function ptPeriod(today) {
+  // Dentro l'Overview il periodo arriva dalla testa della pagina: la card non sceglie da sola.
+  if (state.ptlWindow) return state.ptlWindow;
   const kind = state.ptlPeriod;
   if (kind === 'oggi') return { from: today, to: today };
   if (kind === 'settimana') return { from: addDays(today, -6), to: today };
@@ -2869,6 +2842,7 @@ function ptNums(count, total, skeleton) {
 }
 
 function ptHead(per, withSeg) {
+  if (state.ptlWindow) return `<div class="pt-head"><h2 class="pt-title">Prove gratuite</h2></div>`;
   const seg = withSeg ? `<div class="pt-seg">${PT_PERIODS.map(([k, l]) => `<button class="pt-segb${state.ptlPeriod === k ? ' pt-on' : ''}" data-pt-period="${k}">${l}</button>`).join('')}</div>` : '';
   let mid = '';
   if (state.ptlPeriod === 'sprint') {
@@ -2987,11 +2961,13 @@ function scoreIsSub(s, all) {
 }
 // Di default si analizza lo sprint iniziato più di recente; se ha ancora meno di 30 persone
 // (appena partito) quello prima, che ha già numeri da leggere.
+// Sotto questa soglia di persone uno sprint è troppo giovane per aprirci una pagina: si apre su quello prima.
+const SPRINT_MIN_BASE = 30;
 function scoreDefaultSel(rows) {
   const started = rows.filter(s => s.inizio <= TODAY && s.base > 0);
   if (!started.length) return rows[rows.length - 1]?.id ?? null;
   const last = started[started.length - 1];
-  return last.base < 30 && started.length > 1 ? started[started.length - 2].id : last.id;
+  return last.base < SPRINT_MIN_BASE && started.length > 1 ? started[started.length - 2].id : last.id;
 }
 
 // Curva di un passo: per ogni giorno d, la sopravvivenza si moltiplica per (1 − nuovi arrivati / osservabili non
@@ -3123,8 +3099,8 @@ function scoreHead(rows, now, fixed) {
   const list = [...rows].reverse().map(s => [s.id, scoreLabel(s)]);
   const prov = now.age_days < 14 ? ' · provvisorio' : '';
   return `<div class="sbr-head"><h2 class="sbr-title">${fixed ? 'Sprint a confronto' : 'Sprint vs record'}</h2>
-    <div class="pt-pillwrap sbr-w1"><button class="pt-pill" data-sbr-menu="sel" aria-haspopup="listbox" aria-expanded="${state.scoreMenu === 'sel'}" aria-label="Sprint da analizzare"><span>${esc(scoreLabel(now))}</span>${chev}</button>${menu('sel', list, now.id)}</div>
-    <span class="sbr-vs">vs</span>
+    ${state.scoreLocked ? '' : `<div class="pt-pillwrap sbr-w1"><button class="pt-pill" data-sbr-menu="sel" aria-haspopup="listbox" aria-expanded="${state.scoreMenu === 'sel'}" aria-label="Sprint da analizzare"><span>${esc(scoreLabel(now))}</span>${chev}</button>${menu('sel', list, now.id)}</div>
+    <span class="sbr-vs">vs</span>`}
     <div class="pt-pillwrap sbr-w2"><button class="pt-pill sbr-pill2" data-sbr-menu="ref" aria-haspopup="listbox" aria-expanded="${state.scoreMenu === 'ref'}" aria-label="Confronta con"><span>${fixed ? esc(fixed.nome) : 'Il migliore'}</span>${chev}</button>${menu('ref', [['best', 'Il migliore'], ...list], fixed ? fixed.id : 'best')}</div>
     <span class="sbr-pers">${now.base.toLocaleString('it-IT')} ${now.base === 1 ? 'persona' : 'persone'}${prov}</span>
     ${state.scoreboardCache ? `<span class="sbr-upd">${kcMark(state.scoreboardCache)}</span>` : ''}</div>`;
@@ -3790,97 +3766,7 @@ function attachSprintActivation() {
   }
 }
 
-function pageOverview() {
-  const keys = state.overviewKeys.filter(k => METRICS[k]);
-  const colCount = Math.min(Math.max(keys.length, 1), 5);
-
-  const editPanel = state.editingOverview ? `
-    <div class="card" style="margin-bottom:20px;border-color:var(--accent)">
-      <div class="card-title" style="margin-bottom:14px">Scegli le metriche da mostrare</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px">
-        ${Object.entries(METRICS).map(([k, m]) => {
-          const on = keys.includes(k);
-          return `<button class="tag" data-toggle-metric="${k}"
-            style="cursor:pointer;${on ? 'background:var(--accent-lo);border-color:var(--accent);color:var(--purple)' : ''}">
-            ${on ? '✓ ' : ''}${m.label}
-          </button>`;
-        }).join('')}
-      </div>
-      <button id="done-overview" class="btn btn-primary" style="font-size:12px;padding:6px 14px">Fatto</button>
-    </div>` : '';
-
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-      <div style="font-size:11px;color:var(--muted)">${keys.length} metriche</div>
-      <button id="edit-overview" class="btn btn-ghost" style="font-size:12px;padding:5px 12px">
-        ${state.editingOverview ? '← Chiudi' : '⚙ Personalizza'}
-      </button>
-    </div>
-
-    ${editPanel}
-
-    <div class="ov-stats" style="--cols:${colCount}">
-      ${keys.map(k => {
-        const m = METRICS[k];
-        return stat(m.label, m.get(state.data), '', m.color, k === 'eng.streaks' ? k : null);
-      }).join('')}
-    </div>
-
-    ${keys.includes('eng.streaks') && state.streakChartOpen ? streakChartCard() : ''}
-
-    ${sprintScoreboardCard()}
-
-    ${premiumTimelineCard()}
-
-    ${sprintActivationCard()}
-
-    <div class="grid-2" style="margin-bottom:16px;gap:16px">
-    <div class="card" style="min-width:0">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-        <div class="card-title" style="margin-bottom:0">Crescita utenti totali</div>
-        <div style="display:flex;gap:4px">
-          ${[30,60,90,0].map(r => `<button class="filter-btn ${state.growthRange===r?'active':''}" data-growth-range="${r}">${r||'Tutto'}</button>`).join('')}
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:14px">cumulativo · esclusi account interni</div>
-      ${state.extraCharts?.growth?.length ? growthChart(state.extraCharts.growth, state.growthRange) : chartPlaceholder()}
-    </div>
-
-    <div class="card" style="min-width:0">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-        <div class="card-title" style="margin-bottom:0">Workout settimanali</div>
-        <div style="display:flex;gap:4px">
-          ${[4,8,12,16].map(w => `<button class="filter-btn ${state.weeklyRange===w?'active':''}" data-weekly-range="${w}">${w}sett</button>`).join('')}
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:14px">workout totali per settimana</div>
-      ${state.extraCharts?.weekly_workouts?.length ? weeklyWorkoutsChart(state.extraCharts.weekly_workouts, state.weeklyRange) : chartPlaceholder()}
-    </div>
-    </div>
-
-    <div class="grid-2" style="margin-top:16px">
-      ${feedbackCard()}
-      ${aiChatsCard()}
-    </div>
-
-    <div style="margin-top:16px">
-      ${likedExercisesCard()}
-    </div>`;
-}
-
-function streakChartCard() {
-  return `
-    <div class="card" style="margin-bottom:24px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-        <div class="card-title" style="margin-bottom:0">Streak giornaliere</div>
-        <div style="display:flex;gap:4px">
-          ${[7,14,30,60].map(r => `<button class="filter-btn ${state.streakRange===r?'active':''}" data-streak-range="${r}">${r}g</button>`).join('')}
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:14px">utenti con streak attiva (ieri o oggi) · stessa logica della card qui sopra</div>
-      ${state.extraCharts?.daily_streaks?.length ? dailyStreaksChart(state.extraCharts.daily_streaks, state.streakRange) : chartPlaceholder()}
-    </div>`;
-}
+// pageOverview: js/kpi-overview.js
 
 // Card "Esercizi piu amati": classifica degli esercizi a cui gli utenti hanno
 // messo like (cuoricino nella schermata Card dell'app). Dati da kpi_liked_exercises
@@ -11237,15 +11123,6 @@ function sprintRetentionTable(selected, dataMap) {
 
 // ── COMPONENTI ────────────────────────────────────────────────────────
 
-function stat(label, value, sub, color, expandKey) {
-  const attrs = expandKey ? `data-stat-toggle="${expandKey}" style="cursor:pointer"` : '';
-  const expandSub = expandKey ? `<div class="stat-sub" style="color:var(--accent)">${state.streakChartOpen ? '▴ nascondi grafico' : '▾ vedi grafico'}</div>` : '';
-  return `<div class="stat-card" ${attrs}>
-    <div class="stat-label">${label}</div>
-    <div class="stat-value ${color}">${value ?? '—'}</div>
-    ${sub ? `<div class="stat-sub">${sub}</div>` : expandSub}
-  </div>`;
-}
 
 function mRow(label, value, note) {
   return `<tr>
@@ -11385,64 +11262,6 @@ function weeklyWorkoutsChart(rawData, weeks) {
   </svg>`;
 }
 
-function dailyStreaksChart(rawData, range) {
-  const data = range ? rawData.slice(-range) : rawData;
-  const n = data.length;
-  if (!n) return chartPlaceholder();
-  const W = 700, H = 180, PT = 20, PB = 28, PL = 36, PR = 12;
-  const cW = W - PL - PR, cH = H - PT - PB;
-  const color = '#22d3ee';
-
-  const values = data.map(d => Number(d.streak_users));
-  const maxV   = Math.max(...values, 1);
-
-  const pts = data.map((d, i) => ({
-    x:   PL + (n === 1 ? cW / 2 : i / (n - 1) * cW),
-    y:   PT + cH - (Number(d.streak_users) / maxV * cH),
-    val: Number(d.streak_users),
-    day: d.day,
-  }));
-
-  const dense = n > 20;
-  const every = dense ? Math.ceil(n / 10) : 1;
-
-  const refs = [0, Math.round(maxV / 2), maxV].map(v => {
-    const y = PT + cH - (v / maxV * cH);
-    return `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#1d1d2e" stroke-width="1"/>
-            <text x="${PL - 4}" y="${y + 3}" text-anchor="end" font-size="8" fill="#5a5a80">${v}</text>`;
-  }).join('');
-
-  const area = `${pts[0].x},${PT + cH} ${pts.map(p => `${p.x},${p.y}`).join(' ')} ${pts[n-1].x},${PT + cH}`;
-  const line = pts.map(p => `${p.x},${p.y}`).join(' ');
-
-  const dots = pts.map((p, i) => {
-    const isLast = i === n - 1;
-    const show   = !dense || isLast || i % every === 0;
-    return `<circle cx="${p.x}" cy="${p.y}" r="${isLast ? 5 : dense ? 2.5 : 3.5}"
-              fill="${color}" stroke="#111118" stroke-width="${isLast ? 2 : 1.5}"/>
-            ${show && !dense ? `<text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="9" fill="${color}">${p.val}</text>` : ''}
-            ${isLast ? `<text x="${p.x}" y="${p.y - 13}" text-anchor="middle" font-size="11" fill="${color}" font-weight="700">${p.val}</text>` : ''}`;
-  }).join('');
-
-  const xLabels = pts.filter((_, i) => i % every === 0 || i === n - 1).map(p =>
-    `<text x="${p.x}" y="${H - 5}" text-anchor="middle" font-size="8" fill="#5a5a80">${p.day.slice(5)}</text>`
-  ).join('');
-
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${color}" stop-opacity="0.14"/>
-        <stop offset="100%" stop-color="${color}" stop-opacity="0.01"/>
-      </linearGradient>
-    </defs>
-    ${refs}
-    <polygon points="${area}" fill="url(#sg)"/>
-    <polyline points="${line}" stroke="${color}" stroke-width="2.5" fill="none"
-      stroke-linejoin="round" stroke-linecap="round"/>
-    ${dots}
-    ${xLabels}
-  </svg>`;
-}
 
 function pageMetaAds() {
   const fmt2  = n => n != null ? parseFloat(n).toFixed(2) : '—';
@@ -11659,6 +11478,7 @@ function attachEvents() {
 
   // Chart range filters
   // Date del periodo: si applica solo una data intera (mentre si scrive l'anno il campo passa per 0002, 0020...).
+  attachOverview();
   attachPremiumTimeline();
   attachSprintRecord();
   attachSprintActivation();
@@ -11670,10 +11490,6 @@ function attachEvents() {
     el.addEventListener('click', () => { state.growthRange = +el.dataset.growthRange; render(); }));
   document.querySelectorAll('[data-weekly-range]').forEach(el =>
     el.addEventListener('click', () => { state.weeklyRange = +el.dataset.weeklyRange; render(); }));
-  document.querySelectorAll('[data-streak-range]').forEach(el =>
-    el.addEventListener('click', () => { state.streakRange = +el.dataset.streakRange; render(); }));
-  document.querySelectorAll('[data-stat-toggle]').forEach(el =>
-    el.addEventListener('click', () => { state.streakChartOpen = !state.streakChartOpen; render(); }));
   // Esercizi piu amati: filtri genere/eta + toggle "vedi tutti"
   document.getElementById('liked-filter-toggle')?.addEventListener('click', () => {
     state.likedFilterOpen = !state.likedFilterOpen; render();
@@ -11742,23 +11558,6 @@ function attachEvents() {
   document.getElementById('refresh-btn')?.addEventListener('click', manualRefresh);
 
   // Overview — personalizza
-  document.getElementById('edit-overview')?.addEventListener('click', () => {
-    state.editingOverview = !state.editingOverview;
-    render();
-  });
-  document.getElementById('done-overview')?.addEventListener('click', () => {
-    state.editingOverview = false;
-    render();
-  });
-  document.querySelectorAll('[data-toggle-metric]').forEach(el =>
-    el.addEventListener('click', () => {
-      const k = el.dataset.toggleMetric;
-      const idx = state.overviewKeys.indexOf(k);
-      if (idx === -1) state.overviewKeys.push(k);
-      else state.overviewKeys.splice(idx, 1);
-      saveSetting('overview_keys', state.overviewKeys);
-      render();
-    }));
 
   // Popola il draft chip dalla preset attualmente attivo. Serve quando l'utente apre il
   // Costruttore funnel: il pannello "Aspetto della chip" mostra i valori correnti della chip

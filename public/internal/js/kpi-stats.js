@@ -293,8 +293,8 @@ function stBase(w, h, o) {
   const y0 = -0.07 * ymax, y1 = ymax * 1.04;
   const X = i => ML + PW * i / (nx - 1);
   const Y = v => mt + PH * (1 - (v - y0) / (y1 - y0));
-  // o.thin: tiene l'ultima etichetta e, andando indietro, solo quelle che hanno spazio (12 px, circa 6,8 px a carattere)
-  const labs = !o.thin ? o.labs : o.labs.reduceRight((acc, [i, t]) => {
+  // Tiene l'ultima etichetta e, andando indietro, solo quelle che hanno spazio (12 px, circa 6,8 px a carattere)
+  const labs = o.labs.reduceRight((acc, [i, t]) => {
     const tw = t.length * 6.8, r = i === nx - 1 ? X(i) + MR - 2 : X(i) + tw / 2;
     if (r + 8 <= acc.left) { acc.out.unshift([i, t]); acc.left = r - tw; }
     return acc;

@@ -508,7 +508,7 @@
 .rv-chip.cmp button { background:none; border:0; color:inherit; font-size:16px; line-height:1; padding:0 0 0 4px; }
 .rv-card { background:var(--rv-card); border:1.5px solid var(--rv-line); box-shadow:0 4px 0 var(--rv-step); border-radius:20px; padding:24px 26px; }
 .rv-lab { font-size:12px; font-weight:800; color:var(--rv-muted); text-transform:uppercase; letter-spacing:.08em; }
-.rv-row4 { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:16px; }
+.rv-row4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; margin-bottom:16px; }
 .rv-num { display:flex; align-items:baseline; gap:14px; margin-top:12px; }
 .rv-huge { font-size:52px; font-weight:900; line-height:1; letter-spacing:-.02em; color:var(--rv-orange); }
 .rv-big { font-size:26px; font-weight:900; line-height:1.1; margin:12px 0 8px; }
@@ -715,10 +715,6 @@
 .nav-toggle:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
 .mtop, .nav-backdrop { display: none; }
 
-/* Overview: le metriche in alto, colonne decise dal numero di metriche scelte */
-.ov-stats { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 14px; margin-bottom: 24px; }
-@media (max-width: 1100px) { .ov-stats { grid-template-columns: repeat(min(var(--cols, 5), 3), minmax(0, 1fr)); } }
-
 @media (max-width: 900px) {
   .sidebar { transform: translateX(-100%); z-index: 300; box-shadow: none; }
   .app.nav-open .sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .6); }
@@ -738,7 +734,6 @@
   .page-title { font-size: 18px; }
   .page-sub { font-size: 12px; }
   .refresh-meta { width: 100%; justify-content: flex-start; }
-  .ov-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .card { padding: 16px; }
 }
 
