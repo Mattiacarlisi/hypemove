@@ -6,7 +6,7 @@ const SPR = {
   nums: null,          // { [numero]: { goal, features } } degli sprint con numero
   pages: {},           // { [numero]: sprint letto da kpi_sprint_page }
   units: {},           // { [id colonna]: variante normalizzata }
-  sprint: null, added: [], open: null, feat: false, menu: null, hover: null, armed: null,
+  sprint: null, added: [], open: null, feat: false, menu: null, hover: null, armed: null, pop: null,
   loading: false, error: null,
   // Colori di Retention: serie principale --rv-orange, poi le serie di confronto RV_COL nello stesso ordine.
   colors: () => ['var(--rv-orange)', ...RV_COL],
@@ -35,6 +35,7 @@ const SPR_ICON = {
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   change: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   down: '<path d="m6 9 6 6 6-6"/>'
 };
 const sprIc = (n, px = 16) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SPR_ICON[n]}</svg>`;
@@ -69,11 +70,22 @@ function sprAddSprint(sp) {
       n: k.n || 0, kpi: k, lost: v.lost || [], camps: v.camps || []
     };
   });
+  if (many) SPR.units[String(sp.number)] = sprWhole(sp.variants.map(v => SPR.units[sp.number + v.segment]), sp.number);
 }
-const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint === num)
+// Lo sprint intero come una colonna sola: somma delle sue varianti.
+function sprWhole(us, number) {
+  const sum = list => { const m = {}; list.forEach(([k, n]) => { m[k] = (m[k] || 0) + n; }); return Object.entries(m).map(([k, n]) => [k === 'null' ? null : k, n]); };
+  const kpi = {}; us.forEach(u => Object.entries(u.kpi).forEach(([k, v]) => { kpi[k] = (kpi[k] || 0) + v; }));
+  const b = us[0].branch, same = us.every(u => (u.branch && u.branch.id + '@' + u.branch.version) === (b && b.id + '@' + b.version));
+  return { sprint: number, variant: null, whole: true, dal: us[0].dal, al: us[us.length - 1].al, starts: us[0].starts, ends: us[us.length - 1].ends,
+    branch: same ? b : null, ad: [...new Set(us.map(u => u.ad).filter(Boolean))].join(' · '), change: '',
+    n: us.reduce((s, u) => s + u.n, 0), kpi, lost: sum(us.flatMap(u => u.lost)), camps: sum(us.flatMap(u => u.camps)) };
+}
+const sprIdsOf = num => Object.keys(SPR.units).filter(id => SPR.units[id].sprint === num && !SPR.units[id].whole)
   .sort((a, b) => (SPR.units[a].variant || '').localeCompare(SPR.units[b].variant || ''));
 const sprCols = () => [...sprIdsOf(SPR.sprint), ...SPR.added].slice(0, 4);
 const sprSigla = id => { const x = SPR.units[id]; return x.variant ? id : String(x.sprint); };
+const sprCanAdd = id => !sprCols().includes(id) && sprCols().length < 4;
 
 async function sprLoad(numbers) {
   const need = numbers.filter(n => !SPR.pages[n]);
@@ -87,10 +99,11 @@ async function sprLoad(numbers) {
 async function fetchSprintPage() {
   SPR.loading = true; SPR.error = null; render();
   try {
-    const res = await sb.from('sprints').select('number, goal, features').not('number', 'is', null);
+    const res = await sb.from('sprints').select('number, goal, features, note').not('number', 'is', null);
     if (res.error) throw res.error;
     SPR.nums = {};
-    (res.data || []).forEach(r => { SPR.nums[r.number] = { goal: r.goal || '', features: r.features || '' }; });
+    // Feature rilevanti: la colonna nuova; per gli sprint scritti prima vale la loro nota.
+    (res.data || []).forEach(r => { SPR.nums[r.number] = { goal: r.goal || '', features: r.features || r.note || '' }; });
     const all = Object.keys(SPR.nums).map(Number);
     if (SPR.sprint == null && all.length) SPR.sprint = Math.max(...all);
     if (SPR.sprint != null) await sprLoad([SPR.sprint]);
@@ -133,14 +146,27 @@ function sprGrid(kind) {
     let cls = 'sx-cell10', off = !exists;
     if (exists && kind === 'sp' && n === SPR.sprint) cls += ' on';
     if (exists && kind === 'add') {
-      const known = SPR.pages[n] ? sprIdsOf(n).length || 1 : 1;
-      if (inRow.has(n)) { cls += ' mark'; off = true; } else if (sprCols().length + known > 4) off = true;
+      if (inRow.has(n)) cls += ' mark';
+      if (sprCols().length >= 4) off = true;
     }
     if (!exists) cls += ' none';
-    if (exists && SPR.hover === n) cls += ' hov';
+    if (exists && (SPR.hover === n || SPR.pop === n)) cls += ' hov';
     cells.push(`<button class="${cls}" ${off ? 'disabled' : ''} data-spr-pick="${kind}" data-v="${n}" aria-label="Sprint ${n}">${n}</button>`);
   }
-  return `<div class="rv-menu sx-gridm"><div class="sx-grid10">${cells.join('')}</div><div class="sx-strip">${sprStrip()}</div></div>`;
+  return `<div class="rv-menu sx-gridm"><div class="sx-grid10">${cells.join('')}</div><div class="sx-strip">${sprStrip()}</div>${kind === 'add' && SPR.pop != null ? sprPop(SPR.pop) : ''}</div>`;
+}
+// Fumetto sopra la casella di uno sprint con più varianti: lo sprint intero (icona a strati) o una variante.
+function sprPop(n) {
+  const ids = [String(n), ...sprIdsOf(n)];
+  return `<div class="sx-pop" data-for="${n}">${ids.map(id => `<button class="sx-popc" ${sprCanAdd(id) ? '' : 'disabled'} data-spr-addid="${id}" aria-label="${id === String(n) ? 'Sprint ' + n + ' intero' : 'Variante ' + id}">${id === String(n) ? sprIc('layers', 18) : esc(SPR.units[id].variant)}</button>`).join('')}</div>`;
+}
+function sprPlacePop() {
+  const p = document.querySelector('.sx-pop'), m = p && p.closest('.sx-gridm'), c = m && m.querySelector(`.sx-cell10[data-v="${p.dataset.for}"]`);
+  if (!c) return;
+  const mr = m.getBoundingClientRect(), cr = c.getBoundingClientRect();
+  p.style.left = Math.max(0, Math.min(cr.left - mr.left + cr.width / 2 - p.offsetWidth / 2, mr.width - p.offsetWidth)) + 'px';
+  p.style.top = (cr.top - mr.top - p.offsetHeight - 10) + 'px';
+  p.style.setProperty('--tip', (cr.left - mr.left + cr.width / 2 - parseFloat(p.style.left)) + 'px');
 }
 function sprStrip() {
   if (SPR.hover == null) return '';
@@ -298,6 +324,7 @@ let sprBound = false;
 function attachSprintPage() {
   if (state.page !== 'sprint') return;
   sprAnchorAdd();
+  sprPlacePop();
   if (sprBound) return;
   sprBound = true;
   const touch = () => window.matchMedia('(hover: none)').matches;
@@ -311,20 +338,30 @@ function attachSprintPage() {
   document.addEventListener('click', async e => {
     if (state.page !== 'sprint') return;
     const t = e.target.closest('button');
-    if (!t || !t.closest('.sx-page')) { if (SPR.menu && !(t && t.closest('.rv-menu'))) { SPR.menu = null; render(); } return; }
+    if (!t || !t.closest('.sx-page')) {
+      if (SPR.pop != null && !(t && t.closest('.sx-pop'))) { SPR.pop = null; if (!(e.target.closest && e.target.closest('.rv-menu'))) SPR.menu = null; render(); return; }
+      if (SPR.menu && !(t && t.closest('.rv-menu'))) { SPR.menu = null; render(); }
+      return;
+    }
     const d = t.dataset;
-    if (d.sprOpen) { SPR.menu = SPR.menu === d.sprOpen ? null : d.sprOpen; SPR.hover = null; SPR.armed = null; render(); return; }
+    if (d.sprOpen) { SPR.menu = SPR.menu === d.sprOpen ? null : d.sprOpen; SPR.hover = null; SPR.armed = null; SPR.pop = null; render(); return; }
+    if (d.sprAddid) { if (sprCanAdd(d.sprAddid)) SPR.added.push(d.sprAddid); SPR.pop = null; SPR.menu = null; render(); return; }
     if (d.sprPick) {
       const n = +d.v;
       // Senza puntatore il primo tocco mostra l'obiettivo, il secondo sulla stessa casella sceglie.
       if (touch() && SPR.armed !== n) { SPR.armed = n; SPR.hover = n; strip(); return; }
-      SPR.menu = null; SPR.hover = null; SPR.armed = null;
-      if (d.sprPick === 'sp') { SPR.sprint = n; SPR.added = []; SPR.open = null; SPR.feat = false; }
       try { await sprLoad([n]); } catch (err) { console.error('kpi_sprint_page', err); SPR.error = err; }
-      if (d.sprPick === 'add') SPR.added.push(...sprIdsOf(n).filter(id => !sprCols().includes(id)).slice(0, 4 - sprCols().length));
+      if (d.sprPick === 'add') {
+        // Più varianti: si sceglie dal fumetto. Una sola: entra subito.
+        const ids = sprIdsOf(n);
+        if (ids.length > 1) { SPR.pop = n; SPR.hover = n; render(); return; }
+        if (ids.length && sprCanAdd(ids[0])) SPR.added.push(ids[0]);
+      } else { SPR.sprint = n; SPR.added = []; SPR.open = null; SPR.feat = false; }
+      SPR.menu = null; SPR.hover = null; SPR.armed = null; SPR.pop = null;
       render(); return;
     }
     if (t.closest('.rv-menu')) return;
+    SPR.pop = null;
     SPR.menu = null;
     if (d.sprRow) SPR.open = SPR.open === d.sprRow ? null : d.sprRow;
     else if ('sprFeat' in d) SPR.feat = !SPR.feat;
