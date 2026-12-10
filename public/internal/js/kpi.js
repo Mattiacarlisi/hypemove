@@ -2253,6 +2253,7 @@ function autoRefreshTick() {
   if (state.page === 'stats') fetchStats({ silent: true, fresh: true });
   if (state.page === 'goal') fetchGoalBoard();
   if (state.page === 'attivazione') fetchActivationSprint();
+  if (state.page === 'sprint') fetchSprintPage();
 }
 
 function startAutoRefresh() {
@@ -2378,13 +2379,13 @@ function layout() {
   return `
     ${sidebar()}
     <div class="nav-backdrop" data-nav-close></div>
-    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' ? ' main-stats' : ''}">
+    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' || state.page === 'sprint' ? ' main-stats' : ''}">
       <div class="mtop">
         <button class="nav-toggle" data-nav-toggle aria-label="Apri il menu">${NAV_ICON}</button>
         <span class="logo-mark">Hype<span>move</span></span>
         <span class="mtop-page">${PAGE_LABELS[state.page] || ''}</span>
       </div>
-      ${state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
+      ${state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'sprint' ? pageSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
         ? `<div class="st-page fn-page" id="fn-page">${pageFunnel()}${funnelParamsDrawer()}</div>`
         : `<div class="page-header" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div class="page-head-l">
@@ -10422,114 +10423,8 @@ function sprintFunnelEditor(s) {
     </div>`;
 }
 
+// Pagina «Sprint»: la disegna kpi-sprint.js; in fondo resta il riquadro degli account esclusi.
 function pageSprint() {
-  const sprints = state.sprints;
-
-  const formHtml = state.sprintFormOpen ? `
-    <div style="background:var(--surface2);border-radius:10px;padding:16px;margin-bottom:20px">
-      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:14px">
-        ${state.sprintEditingId ? '✏ Modifica sprint' : '+ Nuovo sprint'}
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px">
-        <div style="flex:1;min-width:180px">
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Nome</div>
-          <input id="sprint-form-nome" class="form-input" value="${state.sprintForm.nome}"
-            placeholder="es. Sprint 4 — Retention" style="width:100%;font-size:12px;padding:6px 10px">
-        </div>
-        <div>
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Inizio</div>
-          <input id="sprint-form-inizio" type="date" class="form-input" value="${state.sprintForm.inizio}"
-            style="font-size:12px;padding:6px 10px">
-        </div>
-        <div>
-          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Fine</div>
-          <input id="sprint-form-fine" type="date" class="form-input" value="${state.sprintForm.fine}"
-            style="font-size:12px;padding:6px 10px">
-        </div>
-      </div>
-      <div style="margin-bottom:14px">
-        ${state.sprintForm.inizio_ora
-          ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px">Orario di partenza (ora locale)</div>
-             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-               <input id="sprint-form-inizio-ora" type="time" class="form-input" value="${state.sprintForm.inizio_ora}"
-                 style="font-size:12px;padding:6px 10px">
-               <button id="sprint-form-ora-clear" class="btn btn-ghost" style="font-size:11px;padding:5px 10px">Rimuovi orario</button>
-               <span style="font-size:10px;color:var(--muted)">Lo sprint conta solo da questo orario in poi.</span>
-             </div>`
-          : `<button id="sprint-form-ora-add" class="btn btn-ghost" style="font-size:11px;padding:5px 12px">+ Aggiungi orario di partenza</button>
-             <span style="font-size:10px;color:var(--muted);margin-left:8px">Opzionale — senza, conta il giorno intero.</span>`}
-      </div>
-      <div style="margin-bottom:14px">
-        ${state.sprintForm.fine_ora
-          ? `<div style="font-size:11px;color:var(--muted);margin-bottom:4px">Orario di fine (ora locale)</div>
-             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-               <input id="sprint-form-fine-ora" type="time" class="form-input" value="${state.sprintForm.fine_ora}"
-                 style="font-size:12px;padding:6px 10px">
-               <button id="sprint-form-fine-ora-clear" class="btn btn-ghost" style="font-size:11px;padding:5px 10px">Rimuovi orario</button>
-               <span style="font-size:10px;color:var(--muted)">Lo sprint conta solo fino a questo orario.</span>
-             </div>`
-          : `<button id="sprint-form-fine-ora-add" class="btn btn-ghost" style="font-size:11px;padding:5px 12px">+ Aggiungi orario di fine</button>
-             <span style="font-size:10px;color:var(--muted);margin-left:8px">Opzionale — senza, conta fino a fine giornata.</span>`}
-      </div>
-      <div style="margin-bottom:14px">
-        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Note</div>
-        <textarea id="sprint-form-note" class="form-input"
-          placeholder="Obiettivi, contesto, cosa abbiamo testato…"
-          style="width:100%;font-size:12px;padding:8px 10px;resize:vertical;min-height:80px;font-family:inherit;line-height:1.5">${state.sprintForm.note || ''}</textarea>
-      </div>
-      <div style="display:flex;gap:8px">
-        <button id="sprint-form-save" class="btn btn-primary" style="font-size:12px;padding:6px 16px">
-          ${state.sprintEditingId ? '✓ Aggiorna' : 'Crea sprint'}
-        </button>
-        <button id="sprint-form-cancel" class="btn btn-ghost" style="font-size:12px;padding:6px 12px">Annulla</button>
-      </div>
-    </div>` : '';
-
-  const listHtml = !sprints.length
-    ? `<div class="empty" style="padding:40px 20px">
-        <div class="empty-icon">🏃</div>
-        <div class="empty-text" style="color:var(--muted)">Nessuno sprint. Creane uno!</div>
-      </div>`
-    : `<div>
-        ${sprints.map((s, i) => {
-          const days  = Math.round((new Date(s.fine) - new Date(s.inizio)) / 86400000) + 1;
-          const color = SPRINT_COLORS[i % SPRINT_COLORS.length];
-          const io = s.inizio_ora ? String(s.inizio_ora).slice(0,5) : '';
-          const fo = s.fine_ora   ? String(s.fine_ora).slice(0,5)   : '';
-          const oraLabel = io && fo ? ` · ⏱ dalle ${io} alle ${fo}`
-                         : io       ? ` · ⏱ dalle ${io}`
-                         : fo       ? ` · ⏱ fino alle ${fo}`
-                         : '';
-          return `
-            <div style="padding:16px 0;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
-              <div class="sp-row" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-                <div style="display:flex;align-items:flex-start;gap:12px">
-                  <div style="width:12px;height:12px;border-radius:50%;background:${color};flex-shrink:0;margin-top:3px"></div>
-                  <div>
-                    <div style="font-weight:700;font-size:14px;color:var(--text);margin-bottom:3px">${s.nome}</div>
-                    <div style="font-size:11px;color:var(--muted);font-family:var(--mono)">${s.inizio} → ${s.fine} · ${days} giorni${oraLabel}</div>
-                  </div>
-                </div>
-                <div style="display:flex;gap:6px;flex-shrink:0">
-                  <button class="btn btn-ghost sprint-funnel-edit" data-id="${s.id}"
-                    style="font-size:11px;padding:4px 10px">🎯 Funnel</button>
-                  <button class="btn btn-ghost sprint-edit" data-id="${s.id}"
-                    style="font-size:11px;padding:4px 10px">✏ Modifica</button>
-                  <button class="btn btn-ghost sprint-delete" data-id="${s.id}"
-                    style="font-size:11px;padding:4px 10px;color:var(--red)">✕</button>
-                </div>
-              </div>
-              ${s.note ? `<div style="margin-left:24px;font-size:12px;color:var(--muted);line-height:1.6;white-space:pre-wrap">${s.note}</div>` : ''}
-              <div style="margin-left:24px;font-size:11px;color:var(--muted)">
-                Funnel: ${Array.isArray(s.funnel_config) && s.funnel_config.length
-                  ? `<span style="color:var(--amber);font-weight:600">📌 personalizzato (${s.funnel_config.length} step)</span>`
-                  : `<span>default</span>`}
-              </div>
-              ${sprintFunnelEditor(s)}
-            </div>`;
-        }).join('')}
-      </div>`;
-
   // ── Blocked users section ─────────────────────────────────────────
   const blocked = state.blockedUsers;
   const searchOpen = state.blockSearchOpen;
@@ -10574,19 +10469,7 @@ function pageSprint() {
         </div>`).join('')}
     </div>` : '';
 
-  return `
-    <div class="card">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:${state.sprintFormOpen ? '20px' : '16px'}">
-        <div>
-          <div class="card-title" style="margin-bottom:4px">Sprint</div>
-          <div style="font-size:11px;color:var(--muted);line-height:1.5">Registro sprint con date e note. Il confronto dati è disponibile in Funnel e Retention.</div>
-        </div>
-        ${!state.sprintFormOpen ? `<button id="sprint-new" class="btn btn-primary" style="font-size:12px;padding:6px 14px;flex-shrink:0;margin-left:16px">+ Nuovo sprint</button>` : ''}
-      </div>
-      ${formHtml}
-      ${listHtml}
-    </div>
-
+  return `<div class="st-page sx-page rv">${pageSprintHead()}${pageSprintBody()}
     <div class="card" style="margin-top:16px">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:${searchOpen ? '20px' : '16px'}">
         <div>
@@ -10601,7 +10484,7 @@ function pageSprint() {
       ${blockedSearchHtml}
       ${blockedListHtml}
       ${recentlyRemovedHtml}
-    </div>`;
+    </div></div>`;
 }
 
 // ── SPRINT COMPARE — FUNNEL ───────────────────────────────────────────
@@ -11712,7 +11595,7 @@ function attachEvents() {
       if (state.page === 'funnel'     && state.funnelMode === 'activation' && !state.activation && !state.activationLoading) fetchActivation();
       if (state.page === 'goal'       && !state.goalBoard     && !state.goalLoading)      fetchGoalBoard();
       if (state.page === 'retention'  && !state.retDSprints   && !state.retDLoading)      fetchRetentionDaily();
-      if (state.page === 'sprint'     && !state.sprints.length && !state.sprintsLoading)  { fetchSprints(); fetchBlockedUsers(); fetchRecentlyUnblocked(); }
+      if (state.page === 'sprint'     && !SPR.nums && !SPR.loading)                       fetchSprintPage();
       if (state.page === 'premium'    && !state.premiumData   && !state.premiumLoading)   fetchPremium();
       if (state.page === 'premium'    && !state.creativesAudit && !state.creativesAuditLoading) fetchCreativesAudit();
       if (state.page === 'premium'    && !state.purchases      && !state.purchasesLoading)      fetchPaywallPurchases();
@@ -11759,6 +11642,7 @@ function attachEvents() {
   attachSprintRecord();
   attachSprintActivation();
   attachActivationSprint();
+  attachSprintPage();
   attachGoal();
   document.querySelectorAll('[data-growth-range]').forEach(el =>
     el.addEventListener('click', () => { state.growthRange = +el.dataset.growthRange; render(); }));
@@ -13536,6 +13420,7 @@ function renderSetPasswordForm() {
   else { state.loading = false; state.overviewStale = true; }
   if (state.page === 'stats') fetchStats();
   if (state.page === 'goal') fetchGoalBoard();
+  if (state.page === 'sprint') fetchSprintPage();
   fetchSprints();
   fetchFunnelDefinitions();
   fetchFunnelPhases();
