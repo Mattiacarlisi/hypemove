@@ -85,6 +85,36 @@ async function fetchActivationSprint(force) {
   if (ACT.cache) ACT.cache.fresh = false;
 }
 
+// Promemoria per messaggio del catalogo (richiesta 13.2): programmate, toccate, allenamento entro 2 ore.
+// Numeri da kpi_notification_messages (ultimi 30 giorni, solo persone vere).
+const NMSG = { rows: null, error: null, loading: false,
+  LAB: { first_workout: 'Primo allenamento', general: 'Generico' } };
+
+async function fetchNotificationMessages() {
+  if (NMSG.loading) return;
+  NMSG.loading = true;
+  try {
+    const { data, error } = await sb.rpc('kpi_notification_messages', { p_days: 30 });
+    if (error) throw error;
+    NMSG.rows = (data && Array.isArray(data.rows)) ? data.rows : []; NMSG.error = null;
+  } catch (e) {
+    console.error('fetchNotificationMessages', e);
+    NMSG.error = e.message || 'Errore promemoria';
+  }
+  NMSG.loading = false;
+  if (state.page === 'attivazione') render();
+}
+
+function notifMessagesCard() {
+  if (NMSG.error) return `<section class="sa-card asp-g"><h2 class="sa-title">Promemoria · 30 giorni</h2><div class="pt-err"><div class="pt-err-t">Errore nel caricamento</div></div></section>`;
+  if (!NMSG.rows) return `<section class="sa-card asp-g"><h2 class="sa-title">Promemoria · 30 giorni</h2><div class="pt-err"><div class="fun-empty-ring spin"></div></div></section>`;
+  const cell = (n, b) => `<td><b>${n}</b>${b ? `<span>${ACT.fp(n, b)}</span>` : ''}</td>`;
+  const rows = NMSG.rows.map(r => `<tr><td><b>${esc(NMSG.LAB[r.message_id] || r.message_id)}</b><span>${r.people} persone</span></td>`
+    + cell(r.scheduled, 0) + cell(r.tapped, r.scheduled) + cell(r.started_2h, r.scheduled) + '</tr>').join('');
+  return `<section class="sa-card asp-g"><h2 class="sa-title">Promemoria · 30 giorni</h2><div class="asp-tw"><table class="asp-tab">
+    <tr><th>Messaggio</th><th>Programmate</th><th>Toccate</th><th>Allenamento entro 2 h</th></tr>${rows || '<tr><td>—</td><td>—</td><td>—</td><td>—</td></tr>'}</table></div></section>`;
+}
+
 function actGeo(n, w) { const step = (w - 16) / n; return { step, X: i => 8 + step * (i + .5) }; }
 const actNiceMax = v => Math.max(10, Math.ceil(v / 10) * 10);
 
@@ -173,6 +203,7 @@ function pageActivationSprint() {
     }).join('');
     body = `<div class="asp-sticky"><div class="asp-row asp-trow"><div class="asp-lab"><span>Sprint · persone al primo avvio</span></div><div class="asp-plot asp-ticks"></div></div></div>
       ${groups}
+      ${notifMessagesCard()}
       <div class="asp-legend"><span><svg width="26" height="8" aria-hidden="true"><line x1="0" x2="26" y1="4" y2="4" class="asp-line"/></svg>Sprint chiuso da più di ${ACT.RECENT_DAYS} giorni</span>
       <span><svg width="26" height="10" aria-hidden="true"><line x1="0" x2="26" y1="5" y2="5" class="asp-line" stroke-dasharray="4 4"/><circle cx="13" cy="5" r="3.5" class="asp-dot prov"/></svg>Sprint in corso o chiuso da meno di ${ACT.RECENT_DAYS} giorni: i numeri possono ancora salire</span></div>
       <section class="sa-card asp-tcard"><button class="sa-phases${ACT.table ? ' pt-on' : ''}" data-asp-table aria-expanded="${ACT.table}">${ACT.table ? 'Nascondi i numeri' : 'Mostra i numeri'}</button>${ACT.table ? actTable(S) : ''}</section>`;
@@ -216,6 +247,7 @@ let actResizeBound = false;
 function attachActivationSprint() {
   document.querySelector('.asp-tip')?.style.setProperty('display', 'none');
   if (state.page !== 'attivazione') return;
+  if (!NMSG.rows && !NMSG.error) fetchNotificationMessages();
   document.querySelector('[data-asp-refresh]')?.addEventListener('click', () => fetchActivationSprint(true));
   document.querySelector('[data-asp-retry]')?.addEventListener('click', () => { ACT.error = null; render(); fetchActivationSprint(true); });
   document.querySelectorAll('[data-asp-mode]').forEach(b => b.addEventListener('click', () => {
