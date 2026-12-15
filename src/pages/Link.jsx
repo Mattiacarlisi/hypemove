@@ -12,7 +12,7 @@ import { PLAY_STORE_URL, TESTFLIGHT_URL } from "../site.js";
 //      copiati alla lettera, non rifatti a occhio.
 // L'HTML generato è già lo stato finale: senza JavaScript la pagina si vede ferma ma completa.
 // Due lingue: /link per @hypemove.app (italiano) e /en/link per @hypemove.coach (inglese:
-// sorgente "instagram_en", Play Store in inglese, iPhone dritto a TestFlight perché il sito
+// sorgente "ig_en" (senza la parola "instagram": il pannello conta i download italiani con ilike %instagram%), Play Store in inglese, iPhone dritto a TestFlight perché il sito
 // è solo in italiano). Sul telefono il Play Store apre comunque lo store del paese
 // dell'account Google: hl cambia solo la lingua della pagina web.
 
@@ -57,7 +57,7 @@ const TEXT = {
     android: "Get it on Android",
     iphone: "On iPhone: install the beta",
     alt: "Moovy, the Hypemove coach",
-    source: "instagram_en",
+    source: "ig_en",
     play: PLAY_STORE_URL.replace("hl=it", "hl=en"),
   },
 };
