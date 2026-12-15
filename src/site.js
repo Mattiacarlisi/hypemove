@@ -10,7 +10,7 @@ export const PLAY_APP_ID = "pt.app";
 // TestFlight, il link pubblico si rigenera da App Store Connect se scade la build.
 export const TESTFLIGHT_URL = "https://testflight.apple.com/join/EbeyAyTE";
 export const SUPPORT_EMAIL = "ciao@hypemove.app";
-export const INSTAGRAM_URL = "https://www.instagram.com/hypemoveapp";
+export const INSTAGRAM_URL = "https://www.instagram.com/hypemove.app";
 export const LINKEDIN_URL = "https://www.linkedin.com/company/hypemove";
 export const MATTIA_LINKEDIN_URL = "https://www.linkedin.com/in/mattia-carlisi-095036239/";
 
