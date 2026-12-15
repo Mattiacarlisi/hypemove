@@ -105,7 +105,8 @@ function piattaforme(p) {
     : p.etichetta_ia ? { stato: 'attesa', nota: 'Da pubblicare a mano' }
     : { stato: 'attesa', nota: p.publish_at ? 'Esce ' + dataBreve(p.publish_at) : 'Senza data' };
   const fb = fuori ? { stato: 'auto', nota: 'Condiviso in automatico da Instagram' } : { stato: 'attesa', nota: 'Esce insieme a Instagram' };
-  const tt = p.tt_escluso ? { stato: 'escluso', nota: 'Non su TikTok' }
+  const tt = p.account === 2 ? { stato: 'escluso', nota: 'Post inglese: TikTok resta italiano' }
+    : p.tt_escluso ? { stato: 'escluso', nota: 'Non su TikTok' }
     : p.tt_stato === 'uscito' ? { stato: 'uscito', nota: p.tt_il ? 'Uscito ' + dataBreve(p.tt_il) : 'Uscito', link: p.tt_permalink }
     : p.tt_stato === 'errore' ? { stato: 'errore', nota: p.tt_errore || 'Non è uscito' }
     : p.tt_stato === 'in_corso' ? { stato: 'corso', nota: 'Sta uscendo' }
@@ -113,6 +114,8 @@ function piattaforme(p) {
     : fuori && p.pubblicato_il && S.tt.pubblica_dal && p.pubblicato_il < S.tt.pubblica_dal ? { stato: 'escluso', nota: 'Uscito prima del collegamento TikTok' }
     : !S.tt.prefisso_ok ? { stato: 'attesa', nota: 'TikTok deve ancora verificare la cartella dei file' }
     : { stato: 'attesa', nota: fuori ? 'Esce entro pochi minuti' : 'Esce quando è sul profilo Instagram' };
+  // account 2 = @hypemove.coach, la pagina inglese: lo si dice nella nota di Instagram
+  if (p.account === 2) ig.nota = '@hypemove.coach (inglese) · ' + ig.nota;
   return [{ k: 'ig', ...ig }, { k: 'fb', ...fb }, { k: 'tt', ...tt }];
 }
 function logo(k, lato) { const s = icona(LOGHI[k]); s.setAttribute('width', lato || 15); s.setAttribute('height', lato || 15); return s; }
@@ -133,7 +136,7 @@ async function carica() {
     sb.from('social_idee').select('*').order('id'),
     sb.from('social_obiettivi').select('*').order('ordine'),
     sb.rpc('social_kpi'),
-    sb.from('social_instagram').select('*'),
+    sb.from('social_instagram').select('*').order('id'),
     sb.rpc('social_link', { p_giorni: S.giorni }),
     sb.rpc('social_instagram_dati'),
     sb.rpc('social_profilo'),
@@ -220,7 +223,7 @@ function riquadroPiattaforme(p) {
   const l = piattaforme(p); if (!l) return null;
   const azione = (x) => {
     if (x.link && x.link.startsWith('https://')) return el('a', { href: x.link, target: '_blank', rel: 'noopener', className: 'so-b', textContent: 'Apri' });
-    if (x.k === 'tt' && !p.tt_stato) return el('button', { type: 'button', className: 'so-mod', textContent: p.tt_escluso ? 'Rimetti su TikTok' : 'Non su TikTok', on: { click: () => aggiorna(p.id, { tt_escluso: !p.tt_escluso }, p.tt_escluso ? 'Esce anche su TikTok' : 'Non esce su TikTok') } });
+    if (x.k === 'tt' && !p.tt_stato && p.account !== 2) return el('button', { type: 'button', className: 'so-mod', textContent: p.tt_escluso ? 'Rimetti su TikTok' : 'Non su TikTok', on: { click: () => aggiorna(p.id, { tt_escluso: !p.tt_escluso }, p.tt_escluso ? 'Esce anche su TikTok' : 'Non esce su TikTok') } });
     return null;
   };
   return el('div', { className: 'so-pfr' }, el('span', { className: 'so-lab', style: 'margin:0', textContent: 'Dove esce' }), l.map((x) => el('div', { className: 'so-pfr-r ' + x.stato }, el('span', { className: 'so-pf-i ' + x.stato, aria: { hidden: 'true' } }, logo(x.k)), el('div', {}, el('b', { textContent: NOMI[x.k] }), el('span', { textContent: x.nota })), azione(x))));
@@ -321,7 +324,7 @@ function scheda() {
   const sx = el('div', { className: 'so-sx' + (p.media[0]?.type === 'video' ? ' reel' : '') + (storia(p) ? ' storia' : '') }, el('div', { className: 'so-gw' }, giro, sl), pag);
   sx.dataset.media = JSON.stringify(p.media);
   const dx = el('div', { className: 'so-dx' });
-  dx.append(el('div', { className: 'so-tit' }, el('div', { style: 'flex:1;min-width:0;display:grid;gap:6px' }, el('div', { className: 'so-riga' }, el('span', { className: 'so-st ' + p.stato, textContent: STATI[p.stato] }), el('span', { textContent: FORMATI[p.formato] || '' })), el('h2', { textContent: p.titolo })), el('button', { type: 'button', className: 'so-x', textContent: '✕', aria: { label: 'Chiudi' }, on: { click: chiudiSeSalvato } })));
+  dx.append(el('div', { className: 'so-tit' }, el('div', { style: 'flex:1;min-width:0;display:grid;gap:6px' }, el('div', { className: 'so-riga' }, el('span', { className: 'so-st ' + p.stato, textContent: STATI[p.stato] }), el('span', { textContent: FORMATI[p.formato] || '' }), p.account === 2 ? el('span', { textContent: 'Inglese · @hypemove.coach' }) : null), el('h2', { textContent: p.titolo })), el('button', { type: 'button', className: 'so-x', textContent: '✕', aria: { label: 'Chiudi' }, on: { click: chiudiSeSalvato } })));
 
   const fa = fascia(p, true);
   if (fa) {
