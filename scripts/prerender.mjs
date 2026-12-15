@@ -38,7 +38,7 @@ function headFor(route) {
     `<link rel="canonical" href="${url}" />`,
     `<meta property="og:type" content="${meta.type ?? "website"}" />`,
     `<meta property="og:site_name" content="${SITE_NAME}" />`,
-    `<meta property="og:locale" content="it_IT" />`,
+    `<meta property="og:locale" content="${meta.lang === "en" ? "en_US" : "it_IT"}" />`,
     `<meta property="og:url" content="${url}" />`,
     `<meta property="og:title" content="${esc(meta.title)}" />`,
     `<meta property="og:description" content="${esc(meta.description)}" />`,
@@ -71,6 +71,21 @@ for (const route of routes) {
     .replace(/\n\s*<title>Hypemove<\/title>/, "")
     .replace('<div id="root"></div>', `<div id="root">${body}</div>`)
     .replace("<body>", `<body data-page="${esc(route.path)}">`);
+  if (route.meta.lang) html = html.replace('<html lang="it">', `<html lang="${route.meta.lang}">`);
+  if (route.meta.lang === "en") {
+    // Il banner dei cookie sta nel template, in italiano: nelle pagine inglesi si traduce qui.
+    const EN = [
+      ['aria-label="Consenso cookie"', 'aria-label="Cookie consent"'],
+      ["Usiamo cookie per capire come viene usato il sito. Puoi accettare o rifiutare quelli statistici.", "We use cookies to understand how the site is used. You can accept or decline the analytics ones."],
+      ["Leggi la <a", "Read our <a"],
+      [">Rifiuta</button>", ">Decline</button>"],
+      [">Accetta</button>", ">Accept</button>"],
+    ];
+    for (const [from, to] of EN) {
+      if (!html.includes(from)) throw new Error(`Pagina inglese ${route.path}: nel template manca «${from}»`);
+      html = html.replace(from, to);
+    }
+  }
   if (!route.hydrate) {
     // Pagina statica: via il bundle e i preload, resta solo il CSS.
     html = html.replace(/\s*<script type="module"[^>]*><\/script>/g, "").replace(/\s*<link rel="modulepreload"[^>]*>/g, "");

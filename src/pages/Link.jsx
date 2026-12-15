@@ -1,5 +1,5 @@
 import React from "react";
-import { PLAY_STORE_URL } from "../site.js";
+import { PLAY_STORE_URL, TESTFLIGHT_URL } from "../site.js";
 
 // Pagina "link in bio" per Instagram (e per qualsiasi social: ?s=tiktok, ?s=facebook…).
 // HTML statico come il resto del sito, niente bundle React. Lo script in fondo fa due cose:
@@ -11,6 +11,10 @@ import { PLAY_STORE_URL } from "../site.js";
 //      sul punto più schiacciato, testo a macchina da scrivere. Curve e tempi sono quelli,
 //      copiati alla lettera, non rifatti a occhio.
 // L'HTML generato è già lo stato finale: senza JavaScript la pagina si vede ferma ma completa.
+// Due lingue: /link per @hypemove.app (italiano) e /en/link per @hypemove.coach (inglese:
+// sorgente "instagram_en", Play Store in inglese, iPhone dritto a TestFlight perché il sito
+// è solo in italiano). Sul telefono il Play Store apre comunque lo store del paese
+// dell'account Google: hl cambia solo la lingua della pagina web.
 
 // Chiave pubblica anon (la stessa delle pagine /internal): con questa si può solo INSERIRE
 // in link_page_events, non leggere.
@@ -26,9 +30,37 @@ export const meta = {
   modified: "2026-10-10",
 };
 
+export const metaEn = {
+  title: "Hypemove: 5-minute home workouts",
+  description: "5, 10 or 15-minute home workouts with a coach that tells you what to do. Get Hypemove on Android, or install the beta on iPhone.",
+  robots: "noindex, follow",
+  type: "website",
+  lang: "en",
+  jsonld: [],
+  modified: "2026-12-15",
+};
+
 // Le battute di Moovy, con le parole in grassetto fra asterischi come nell'app.
-const HELLO = "Ciao! Sono *Moovy*, il tuo coach.";
-const READY = "Sei pronto a *rimetterti in forma*?";
+const TEXT = {
+  it: {
+    hello: "Ciao! Sono *Moovy*, il tuo coach.",
+    ready: "Sei pronto a *rimetterti in forma*?",
+    android: "Scarica per Android",
+    iphone: "Su iPhone: installa la prova",
+    alt: "Moovy, il coach di Hypemove",
+    source: "instagram",
+    play: PLAY_STORE_URL,
+  },
+  en: {
+    hello: "Hi! I'm *Moovy*, your coach.",
+    ready: "Ready to *get back in shape*?",
+    android: "Get it on Android",
+    iphone: "On iPhone: install the beta",
+    alt: "Moovy, the Hypemove coach",
+    source: "instagram_en",
+    play: PLAY_STORE_URL.replace("hl=it", "hl=en"),
+  },
+};
 
 // Le pose di Moovy (le stesse PNG dell'onboarding, convertite in WebP).
 const MASCOT = {
@@ -70,11 +102,11 @@ const CSS = `
 .lk-foot:hover{color:#171512}
 `;
 
-const SCRIPT = `(function(){
+const script = (T) => `(function(){
   // ── 1. Conteggi ────────────────────────────────────────────────────────────
   var API = ${JSON.stringify(SUPABASE_URL)} + "/rest/v1/link_page_events";
   var KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};
-  var source = "instagram";
+  var source = ${JSON.stringify(T.source)};
   try {
     var s = (new URLSearchParams(location.search).get("s") || "").toLowerCase();
     if (/^[a-z0-9_-]{1,32}$/.test(s)) source = s;
@@ -84,7 +116,7 @@ const SCRIPT = `(function(){
 
   var play = document.querySelector('a[data-link="android"]');
   if (play) {
-    play.href = ${JSON.stringify(PLAY_STORE_URL)} + "&referrer=" +
+    play.href = ${JSON.stringify(T.play)} + "&referrer=" +
       encodeURIComponent("utm_source=" + source + "&utm_medium=linkinbio&utm_campaign=bio");
   }
 
@@ -245,7 +277,9 @@ const SCRIPT = `(function(){
   requestAnimationFrame(frame);
 })();`;
 
-export default function Link() {
+export default function Link({ lang = "it" }) {
+  const T = TEXT[lang] ?? TEXT.it;
+  const en = lang === "en";
   return (
     <div className="relative min-h-[100svh] overflow-hidden bg-white text-ink">
       <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('lk-js');setTimeout(function(){if(!window.__lkOk)document.documentElement.classList.remove('lk-js')},4000);" }} />
@@ -253,9 +287,15 @@ export default function Link() {
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <div className="relative mx-auto flex min-h-[100svh] max-w-[440px] flex-col pb-3 pt-2">
         <header className="relative z-10 flex h-11 items-center px-6">
-          <a href="/" data-link="sito" data-lk="logo" data-lk-anim="" aria-label="Hypemove, il sito" className="relative block h-[30px] w-[132px] overflow-hidden">
-            <img src="/images/opt/logo1-512.webp" alt="" width="140" height="140" className="absolute left-[-4px] top-[-53px] block h-[140px] w-[140px] max-w-none" />
-          </a>
+          {en ? (
+            <span data-lk="logo" data-lk-anim="" aria-label="Hypemove" className="relative block h-[30px] w-[132px] overflow-hidden">
+              <img src="/images/opt/logo1-512.webp" alt="" width="140" height="140" className="absolute left-[-4px] top-[-53px] block h-[140px] w-[140px] max-w-none" />
+            </span>
+          ) : (
+            <a href="/" data-link="sito" data-lk="logo" data-lk-anim="" aria-label="Hypemove, il sito" className="relative block h-[30px] w-[132px] overflow-hidden">
+              <img src="/images/opt/logo1-512.webp" alt="" width="140" height="140" className="absolute left-[-4px] top-[-53px] block h-[140px] w-[140px] max-w-none" />
+            </a>
+          )}
         </header>
 
         <div data-lk="stagebox" className="relative min-h-[300px] flex-1">
@@ -286,8 +326,8 @@ export default function Link() {
                 style={{ position: "relative", padding: "12px 16px", border: "2px solid #E5E5E5", borderRadius: 16, background: "#FFFFFF", fontSize: 20, fontWeight: 500, lineHeight: 1.35, color: "#000000", textAlign: "center", transformOrigin: "50% 100%" }}
               >
                 <p className="m-0">
-                  <Speech text={HELLO} name="m1" hidden />
-                  <Speech text={READY} name="m2" />
+                  <Speech text={T.hello} name="m1" hidden />
+                  <Speech text={T.ready} name="m2" />
                 </p>
                 <svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true" style={{ position: "absolute", left: "50%", bottom: -12, marginLeft: -12, display: "block" }}>
                   <polygon points="0,0 12,12 24,0" fill="#FFFFFF" />
@@ -300,7 +340,7 @@ export default function Link() {
               data-lk="mascot"
               data-lk-anim=""
               src={MASCOT.point}
-              alt="Moovy, il coach di Hypemove"
+              alt={T.alt}
               width="160"
               height="240"
               draggable="false"
@@ -311,7 +351,7 @@ export default function Link() {
 
         <section className="relative z-10 mt-3 flex flex-col gap-3 px-6">
           <a
-            href={PLAY_STORE_URL}
+            href={T.play}
             data-link="android"
             data-lk="cta1"
             data-lk-anim=""
@@ -321,10 +361,10 @@ export default function Link() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden="true">
               <path d="M7 4.5v15l12-7.5z" />
             </svg>
-            Scarica per Android
+            {T.android}
           </a>
           <a
-            href="/iphone"
+            href={en ? TESTFLIGHT_URL : "/iphone"}
             data-link="iphone"
             data-lk="cta2"
             data-lk-anim=""
@@ -334,10 +374,13 @@ export default function Link() {
               <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
               <path d="M10.5 18.5h3" />
             </svg>
-            Su iPhone: installa la prova
+            {T.iphone}
           </a>
         </section>
 
+        {en ? (
+          <p data-lk="foot" data-lk-anim="" className="relative z-10 mt-4 flex min-h-11 items-center justify-center px-6 text-sm font-bold text-ink-2">5-minute home workouts</p>
+        ) : (
         <nav data-lk="foot" data-lk-anim="" aria-label="Altro su Hypemove" className="relative z-10 mt-4 flex items-center justify-center gap-3.5 px-6">
           <a href="/coach-ai" data-link="coach" className="lk-foot inline-flex min-h-11 items-center text-sm font-bold text-ink-2">Il coach</a>
           <span aria-hidden="true" className="h-[3px] w-[3px] rounded-full bg-[#B4AFA4]" />
@@ -345,8 +388,9 @@ export default function Link() {
           <span aria-hidden="true" className="h-[3px] w-[3px] rounded-full bg-[#B4AFA4]" />
           <a href="/" data-link="sito" className="lk-foot inline-flex min-h-11 items-center text-sm font-bold text-ink-2">Il sito</a>
         </nav>
+        )}
       </div>
-      <script dangerouslySetInnerHTML={{ __html: SCRIPT }} />
+      <script dangerouslySetInnerHTML={{ __html: script(T) }} />
     </div>
   );
 }
