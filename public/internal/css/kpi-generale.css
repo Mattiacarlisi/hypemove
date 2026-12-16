@@ -54,5 +54,37 @@ svg.gx-c .gx-hit{fill:transparent;cursor:pointer}
 .gx-src{margin-top:14px;font-size:14px;color:var(--rv-muted)}
 .gx-src summary{cursor:pointer;font-weight:800;color:#fff;min-height:40px;display:flex;align-items:center}
 .gx-src ul{margin:4px 0 0;padding-left:20px}.gx-src li{margin:4px 0}.gx-src b{color:#fff}
+/* Da dove arrivano: cartina, torta dei paesi, riquadri (concept, sezione aggiunta il 16/12/2026) */
+.gx-geo{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:14px;margin-top:16px}
+.gx-geo .gx-card,.gx-ins .gx-card{padding-bottom:16px}
+.gx-ch{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gx-seg.gx-seg-sm{margin-left:0}.gx-seg-sm button{min-height:36px;font-size:13px;padding:0 12px}
+svg.gx-map{display:block;width:100%;height:auto;margin-top:10px;border-radius:14px;background:var(--rv-card2)}
+svg.gx-map .gx-land{fill:#3a3f4c;stroke:var(--rv-card2);stroke-width:.5}
+svg.gx-map .gx-has{fill:#4a3f86;stroke:var(--rv-card2);stroke-width:.5;cursor:pointer}
+svg.gx-map circle{fill:var(--gx-tr);fill-opacity:.85;stroke:var(--rv-card2);cursor:pointer}
+svg.gx-map text{font-family:Nunito,system-ui,sans-serif;font-weight:800;fill:#fff;paint-order:stroke;stroke:var(--rv-card2);stroke-linejoin:round;pointer-events:none}
+.gx-mn{font-size:13px;color:var(--rv-muted);margin:8px 0 0}
+.gx-pie{display:flex;gap:16px;align-items:center;margin-top:10px}
+.gx-pie svg{flex:none;width:150px;height:150px}
+.gx-pie svg text{font-family:Nunito,system-ui,sans-serif;fill:#fff}.gx-pie svg text.gx-pm{fill:var(--rv-muted)}
+.gx-pl{display:grid;gap:8px;font-size:14px;flex:1}
+.gx-pl div{display:flex;align-items:center;gap:8px}.gx-pl i{flex:none;width:12px;height:12px;border-radius:3px}
+.gx-pl b{margin-left:auto;padding-left:8px;font-variant-numeric:tabular-nums}
+.gx-ct{width:100%;border-collapse:collapse;font-size:14px;margin-top:14px}
+.gx-ct th,.gx-ct td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--rv-line)}
+.gx-ct th{color:var(--rv-muted);font-weight:800;font-size:13px}
+.gx-ct th:first-child,.gx-ct td:first-child{text-align:left;font-weight:800}
+.gx-ct tr.gx-zero td{color:var(--rv-muted)}
+.gx-ins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.gx-ins h4{color:var(--rv-muted);font-size:15px}
+.gx-ins p{margin:6px 0 0;font-size:14px;color:var(--rv-muted)}.gx-ins p b{color:#fff}
+svg.gx-sp{display:block;width:100%;height:96px;margin-top:8px;overflow:visible}
+svg.gx-sp text{font:12px Nunito,system-ui,sans-serif;fill:var(--rv-muted)}svg.gx-sp text.gx-v{fill:#fff;font-weight:800}
+svg.gx-sp .gx-hit{fill:transparent}
+.gx-flag{margin-top:14px;display:grid;gap:8px}
+.gx-flag div{border-left:4px solid var(--gx-tr);background:var(--rv-card);border-radius:0 12px 12px 0;padding:10px 14px;font-size:14px;color:var(--rv-muted)}.gx-flag b{color:#fff}
+@media(max-width:900px){.gx-geo,.gx-ins{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.gx-pie svg{width:124px;height:124px}}
 @media(max-width:900px){.gx-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.gx-flow .gx-step:first-child{grid-column:1/-1}.gx-arr{display:none}.gx-money{grid-template-columns:repeat(2,minmax(0,1fr))}.gx-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.gx-tip{transition:none}}

@@ -1,7 +1,7 @@
 // Pagina «Generale»: l'anno mese per mese o trimestre per trimestre, mese in corso compreso.
 // Concept approvato il 16/12/2026: app/_specs/design-flows/kpi-generale/concept-v1 (artifact «HypeMove generale»).
-// Dati: RPC kpi_generale (una riga per mese); i trimestri li somma la pagina.
-const GX = { data: null, loading: false, error: null, mode: 'm', sel: null, ro: null, bound: false };
+// Dati: RPC kpi_generale (una riga per mese, con i paesi); i trimestri li somma la pagina. Cartina in js/kpi-mappa.js.
+const GX = { data: null, loading: false, error: null, mode: 'm', sel: null, ro: null, bound: false, zoom: innerWidth < 600 ? 'e' : 'w' };
 const GX_MN = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GX_MS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 const GX_K = ['vis', 'ins', 'fo', 'org', 'meta', 'ios', 'tr', 'pay', 'dir', 'net', 'spend', 'subs'];
@@ -22,7 +22,7 @@ function gxMonths() {
   const d = GX.data, today = gxDate(d.oggi), cm = today.getMonth() + 1;
   return d.mesi.map(r => {
     const i = r.m - 1, live = d.anno === today.getFullYear() && r.m === cm, dim = new Date(d.anno, r.m, 0).getDate();
-    const o = { i, name: GX_MN[i], short: GX_MS[i], live, days: live ? `${today.getDate()} giorni su ${dim}` : '', end: new Date(d.anno, r.m, 0), spendFin: r.spend_finance };
+    const o = { i, name: GX_MN[i], short: GX_MS[i], live, days: live ? `${today.getDate()} giorni su ${dim}` : '', end: new Date(d.anno, r.m, 0), spendFin: r.spend_finance, paesi: r.paesi || null };
     GX_K.forEach(k => { o[k] = r[k] == null ? null : Number(r[k]); });
     return o;
   });
@@ -34,6 +34,7 @@ function gxQuarters(ms) {
     if (live) { const q0 = new Date(GX.data.anno, q * 3, 1), q1 = new Date(GX.data.anno, q * 3 + 3, 1); o.days = `${Math.round((today - q0) / 864e5) + 1} giorni su ${Math.round((q1 - q0) / 864e5)}`; }
     GX_K.forEach(k => { o[k] = k === 'subs' ? a[a.length - 1].subs : a.every(x => x[k] == null) ? null : a.reduce((s, x) => s + (x[k] || 0), 0); });
     o.foFrom = a.findIndex(x => x.fo != null);
+    o.paesi = a.every(x => x.paesi == null) ? null : [].concat(...a.map(x => x.paesi || []));
     out.push(o);
   }
   return out;
@@ -102,6 +103,7 @@ function pageGenerale() {
       <div class="gx-card"><h4>Spesa Meta e incassi netti</h4><div class="gx-leg"><span><i style="background:var(--gx-meta)"></i>Spesa Meta</span><span><i style="background:var(--gx-in)"></i>Incassi netti Google</span></div><svg class="gx-c" id="gx-c3" role="img" aria-label="Spesa e incassi in euro"></svg></div>
       <div class="gx-card"><h4>Abbonati paganti a fine periodo</h4><div class="gx-leg"><span>Chi ha un periodo pagato in corso, mensile o annuale</span></div><svg class="gx-c" id="gx-c4" role="img" aria-label="Abbonati paganti"></svg></div>
     </div></div>
+    ${gxGeo(x)}
     <div class="gx-sec"><h3 class="gx-h">Tutti i numeri</h3><div class="gx-scroll"><table class="gx-tab">${gxTable(ps)}</table></div>
     <details class="gx-src"><summary>Da dove vengono i numeri</summary><ul>
       <li><b>Visite e installazioni</b>: Play Console, scheda dello store (solo Android). Arrivano a blocchi: ultimo giorno importato ${GX.data.play_fino ? gxDay(GX.data.play_fino) : '—'}.</li>
@@ -109,6 +111,7 @@ function pageGenerale() {
       <li><b>Organico</b>: Google Play dice che l'installazione non viene da una campagna. Prima di novembre quasi nessuno aveva una sorgente registrata: quella parte è «non attribuito».</li>
       <li><b>Prove e paganti</b>: Google Play, contati nel mese in cui iniziano la prova o pagano la prima volta (anche chi paga senza prova). Senza acquisti di test e interni.</li>
       <li><b>Spesa Meta</b>: Meta Ads giorno per giorno; nei mesi senza quei dati (febbraio e marzo 2026) dal Finance, «Marketing &amp; ADS» con Meta nella descrizione.</li>
+      <li><b>Paese</b>: la regione impostata nel telefono (non il GPS); prima di novembre 2026 ricavata dalla lingua del telefono (es. «it-IT»). Prove e paganti per paese sono di chi è arrivato nel periodo, anche se ha pagato più tardi.</li>
       <li><b>Incassi netti</b>: ordini Google pagati nel periodo (primo, rinnovi, recuperi, meno i rimborsi), dopo la commissione.</li>
     </ul></details></div></div>`;
 }
@@ -168,7 +171,109 @@ function gxDraw() {
   gxChart('gx-c3', [{ c: 'var(--gx-meta)', v: p => p.spend }, { c: 'var(--gx-in)', v: p => p.net }], { kind: 'group', pl: 52, fmt: v => gxNf.format(Math.round(v)) + ' €',
     tip: p => `Spesa Meta ${gxEur(p.spend)}${p.spendFin ? ' (dal Finance)' : ''}<br>Incassi netti ${gxEur(p.net)}${p.pay ? `<br>Costo per pagante ${gxEur(p.spend / p.pay)}` : ''}` });
   gxChart('gx-c4', [{ c: 'var(--gx-in)', v: p => p.subs }], { kind: 'bar', fmt: gxN, tip: p => `${gxN(p.subs)} abbonati paganti ${p.live ? 'oggi' : 'a fine periodo'}` });
+  const ps = gxPeriods(); if (ps[GX.sel]) gxMap(ps[GX.sel]);
+  gxSpark();
 }
+// ── Da dove arrivano: paese = regione del telefono (country; prima di novembre dalla lingua «it-IT») ──
+// Riga di kpi_generale.mesi[].paesi: [paese, persone, telefono in italiano, prove, paganti, onboarding finito, da campagna].
+const GX_PAESI = { IT: 'Italia', GB: 'Regno Unito', US: 'Stati Uniti', CN: 'Cina', CH: 'Svizzera', DE: 'Germania', VA: 'Vaticano', RO: 'Romania', ES: 'Spagna', PH: 'Filippine', SM: 'San Marino', FR: 'Francia', VE: 'Venezuela', PE: 'Perù', RU: 'Russia', TH: 'Thailandia', CI: 'Costa d’Avorio', CO: 'Colombia', PL: 'Polonia', AU: 'Australia', AE: 'Emirati Arabi', BR: 'Brasile', AT: 'Austria', BE: 'Belgio', NL: 'Paesi Bassi', PT: 'Portogallo', GR: 'Grecia', AR: 'Argentina', MX: 'Messico', CA: 'Canada', IN: 'India', AL: 'Albania', HR: 'Croazia', SI: 'Slovenia', IE: 'Irlanda', SE: 'Svezia', NO: 'Norvegia', MA: 'Marocco', EG: 'Egitto', TR: 'Turchia', UA: 'Ucraina', HU: 'Ungheria', CZ: 'Cechia', SK: 'Slovacchia', BG: 'Bulgaria', RS: 'Serbia', DK: 'Danimarca', FI: 'Finlandia', JP: 'Giappone', ZA: 'Sudafrica', NG: 'Nigeria', CL: 'Cile', EC: 'Ecuador', MD: 'Moldavia', TN: 'Tunisia', DZ: 'Algeria', MT: 'Malta', LU: 'Lussemburgo', MC: 'Monaco', '??': 'Non nota' };
+const gxPaese = c => GX_PAESI[c] || c;
+const gxP1 = v => (v >= 100 || v === 0 ? Math.round(v) : v > 99.9 ? 99.9 : Math.round(v * 10) / 10).toLocaleString('it-IT') + '%';
+const gxPl = (k, uno, tanti) => `${gxN(k)} ${k === 1 ? uno : tanti}`;
+function gxGeoAgg(rows) {
+  const by = {}; let tot = 0;
+  rows.forEach(([c, n, it, tr, pay, onb, camp]) => { const o = by[c] || (by[c] = { c, n: 0, it: 0, tr: 0, pay: 0, onb: 0, camp: 0 });
+    o.n += n; o.it += it; o.tr += tr; o.pay += pay; o.onb += onb; o.camp += camp; tot += n; });
+  return { tot, rows: Object.values(by).sort((a, b) => b.n - a.n || (a.c === '??') - (b.c === '??')) };
+}
+function gxGeo(x) {
+  if (x.paesi == null) return `<div class="gx-sec"><h3 class="gx-h">Da dove arrivano</h3><p class="gx-sub">Nessun dato: i primi avvii si misurano dal 9 marzo 2026.</p></div>`;
+  const A = gxGeoAgg(x.paesi), R = A.rows, T = A.tot, it = R.find(r => r.c === 'IT') || { n: 0, it: 0, tr: 0, pay: 0 };
+  const out = R.filter(r => r.c !== 'IT' && r.c !== '??'), outN = out.reduce((s, r) => s + r.n, 0);
+  const sub = !T ? 'Nessuna persona arrivata in questo periodo.' : `${gxPl(T, 'persona arrivata', 'persone arrivate')}${GX.mode === 'm' ? ` a ${x.name.toLowerCase()}` : ` nel ${x.name}`}${x.live ? ' (finora)' : ''} · ${gxP1(100 * it.n / T)} con il telefono in Italia`;
+  // torta: Italia, almeno altri due paesi, poi chi supera l'1%; il resto in grigio
+  const named = R.filter(r => r.c !== '??'), sl = named.slice(0, 3);
+  named.slice(3).forEach(r => { if (100 * r.n / T >= 1 && sl.length < 5) sl.push(r); });
+  const cols = ['var(--gx-tr)', 'var(--gx-pay)', 'var(--gx-org)', 'var(--gx-meta)', '#e05aa8'];
+  const parts = sl.map((r, i) => ({ name: gxPaese(r.c), v: r.n, c: cols[i] })), rest = T - sl.reduce((s, r) => s + r.n, 0), nRest = R.length - sl.length;
+  if (rest) parts.push({ name: `Altri ${nRest} ${nRest === 1 ? 'paese' : 'paesi'}`, v: rest, c: 'var(--gx-alt)' });
+  const C = 80, rr = 62, multi = parts.filter(p => p.v).length > 1; let a = -Math.PI / 2, pie = '';
+  parts.forEach(p => { const da = T ? 2 * Math.PI * p.v / T : 0, gap = multi ? Math.min(.035, da / 3) : 0; let a0 = a + gap / 2, a1 = a + da - gap / 2;
+    if (!multi) pie += `<circle cx="${C}" cy="${C}" r="${rr}" fill="none" stroke="${p.c}" stroke-width="22"/>`;
+    else { if (a1 - a0 < .02) { const m = (a0 + a1) / 2; a0 = m - .01; a1 = m + .01; }
+      const P = t => `${C + rr * Math.cos(t)},${C + rr * Math.sin(t)}`; pie += `<path d="M${P(a0)}A${rr},${rr} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${P(a1)}" fill="none" stroke="${p.c}" stroke-width="22"/>`; }
+    a += da; });
+  if (!T) pie = `<circle cx="80" cy="80" r="62" fill="none" stroke="var(--rv-line)" stroke-width="22"/>`;
+  else pie += `<text x="80" y="82" text-anchor="middle" font-size="26" font-weight="900">${gxP1(100 * parts[0].v / T)}</text><text x="80" y="102" text-anchor="middle" font-size="13" class="gx-pm">${parts[0].name}</text>`;
+  const leg = parts.map(p => `<div><i style="background:${p.c}"></i>${p.name}<b>${gxP1(100 * p.v / T)}</b></div>`).join('');
+  // tabella: i primi 6 paesi, poi «altri»
+  const top = named.slice(0, 6), oth = R.filter(r => !top.includes(r)), os = oth.reduce((s, r) => ({ n: s.n + r.n, tr: s.tr + r.tr, pay: s.pay + r.pay }), { n: 0, tr: 0, pay: 0 });
+  const row = (name, o) => `<tr class="${o.tr || o.pay ? '' : 'gx-zero'}"><td>${name}</td><td>${gxN(o.n)}</td><td>${T ? gxP1(100 * o.n / T) : '—'}</td><td>${gxN(o.tr)}</td><td>${gxN(o.pay)}</td></tr>`;
+  const tab = T ? `<table class="gx-ct"><thead><tr><th>Paese</th><th>Persone</th><th>Quota</th><th>Prove</th><th>Paganti</th></tr></thead><tbody>${top.map(r => row(gxPaese(r.c), r)).join('')}${oth.length ? row(`Altri ${oth.length} ${oth.length === 1 ? 'paese' : 'paesi'}`, os) : ''}</tbody></table>` : '';
+  // chi prova e chi paga
+  const trT = R.reduce((s, r) => s + r.tr, 0), payT = R.reduce((s, r) => s + r.pay, 0), exo = R.filter(r => r.c !== 'IT' && (r.tr || r.pay));
+  const payBig = !T ? '—' : trT + payT ? `${gxP1(100 * (it.tr + it.pay) / (trT + payT))} Italia` : 'nessuna prova';
+  const payTxt = !T ? '' : !(trT + payT) ? 'Tra chi è arrivato in questo periodo nessuno ha iniziato una prova.'
+    : `Tra chi è arrivato in questo periodo: <b>${gxN(trT)}</b> ${trT === 1 ? 'prova' : 'prove'} e <b>${gxN(payT)}</b> ${payT === 1 ? 'pagante' : 'paganti'}, anche se ha pagato più tardi. ` +
+      (exo.length ? 'Fuori dall’Italia: ' + exo.map(r => `${gxPaese(r.c)} ${[r.tr ? gxPl(r.tr, 'prova', 'prove') : '', r.pay ? gxPl(r.pay, 'pagante', 'paganti') : ''].filter(Boolean).join(' e ')}`).join(', ') + '.' : 'Tutti con il telefono in Italia.');
+  // italiani all'estero
+  const ita = out.filter(r => r.it), itaN = ita.reduce((s, r) => s + r.it, 0), vs = ita.some(r => r.c === 'VA' || r.c === 'SM'), fore = it.n - it.it;
+  const itaTxt = !T ? '' : (itaN ? `Telefono in italiano, regione fuori dall’Italia: ${ita.map(r => `${gxPaese(r.c)} ${r.it}`).join(', ')}.` : 'Nessun telefono in italiano fuori dall’Italia.') +
+    (vs ? ' Vaticano e San Marino possono essere telefoni in Italia con la regione impostata così.' : '') + (fore ? ` Al contrario, <b>${gxN(fore)}</b> ${fore === 1 ? 'telefono' : 'telefoni'} in Italia in un’altra lingua.` : '');
+  // note sui paesi esteri con almeno 5 persone: arrivati da un annuncio, o nessuno ha finito l'onboarding
+  const flags = out.filter(r => r.n >= 5).map(r => r.camp * 2 >= r.n
+    ? `<div><b>${gxPaese(r.c)}:</b> ${gxN(r.n)} telefoni, ${gxN(r.camp)} da un annuncio Meta. In ${gxN(r.onb)} hanno finito l’onboarding, ${r.tr ? gxPl(r.tr, 'prova', 'prove') : 'nessuno ha iniziato una prova'}.</div>`
+    : !r.onb ? `<div><b>${gxPaese(r.c)}:</b> ${gxN(r.n)} telefoni, nessuno ha finito l’onboarding. Da capire se sono persone o robot: per ora restano contati.</div>` : '').filter(Boolean).slice(0, 3).join('');
+  return `<div class="gx-sec"><h3 class="gx-h">Da dove arrivano</h3><p class="gx-sub">${sub}</p>
+    <div class="gx-geo">
+      <div class="gx-card"><div class="gx-ch"><h4>Dove sono i telefoni</h4><div class="gx-seg gx-seg-sm" role="group" aria-label="Zoom cartina"><button data-gx-zoom="w" aria-pressed="${GX.zoom === 'w'}">Mondo</button><button data-gx-zoom="e" aria-pressed="${GX.zoom === 'e'}">Europa</button></div></div>
+        <svg class="gx-map" id="gx-map" role="img" aria-label="Cartina delle persone arrivate per paese"></svg>
+        <p class="gx-mn">Cerchio grande come le persone arrivate · paese colorato = almeno una persona. Il paese è la regione impostata nel telefono, non il GPS.</p></div>
+      <div class="gx-card"><h4>Quota per paese</h4><div class="gx-pie"><svg viewBox="0 0 160 160" role="img" aria-label="Quota delle persone per paese">${pie}</svg><div class="gx-pl">${leg}</div></div>${tab}</div>
+    </div>
+    <div class="gx-ins">
+      <div class="gx-card"><h4>Fuori dall’Italia</h4><div class="gx-big">${T ? gxN(outN) : '—'}</div><p>${T ? `<b>${gxP1(100 * outN / T)}</b> delle persone, da ${gxPl(out.length, 'paese', 'paesi')}` : ''}</p>
+        <svg class="gx-sp" id="gx-sp" role="img" aria-label="Quota fuori dall’Italia mese per mese"></svg><p class="gx-mn">Quota fuori dall’Italia, mese per mese. Tratteggio: meno di 30 persone, conta poco.</p></div>
+      <div class="gx-card"><h4>Chi prova e chi paga</h4><div class="gx-big">${payBig}</div><p>${payTxt}</p></div>
+      <div class="gx-card"><h4>Italiani all’estero</h4><div class="gx-big">${T ? gxN(itaN) : '—'}</div><p>${itaTxt}</p></div>
+    </div>${flags ? `<div class="gx-flag">${flags}</div>` : ''}</div>`;
+}
+function gxMap(x) {
+  const svg = document.getElementById('gx-map'); if (!svg || typeof GX_MAP === 'undefined') return;
+  const W = svg.clientWidth; if (!W) return;
+  const R = gxGeoAgg(x.paesi || []).rows, T = R.reduce((s, r) => s + r.n, 0), byc = {}; R.forEach(r => { byc[r.c] = r; });
+  const vb = GX.zoom === 'w' ? [0, 0, GX_MAP.W, GX_MAP.H] : GX_MAP.eu, u = vb[2] / W, mx = Math.max(1, ...R.map(r => r.n));
+  const maxR = GX.zoom === 'w' ? Math.min(20, W * .028) : Math.min(30, W * .045), fs = W < 500 ? 11 : 13;
+  let g = `<path class="gx-land" d="${GX_MAP.rest}"/>`;
+  for (const c in GX_MAP.by) g += `<path class="${byc[c] ? 'gx-has' : 'gx-land'}"${byc[c] ? ` data-gx-c="${c}"` : ''} d="${GX_MAP.by[c]}"/>`;
+  const pts = R.filter(r => GX_MAP.pts[r.c]), rad = r => Math.max(3.5, maxR * Math.sqrt(r.n / mx));
+  pts.forEach(r => { const [px, py] = GX_MAP.pts[r.c]; g += `<circle data-gx-c="${r.c}" cx="${px}" cy="${py}" r="${rad(r) * u}" stroke-width="${1.5 * u}"/>`; });
+  // etichette: Italia e i due paesi più grandi dopo (su telefono, a mondo intero, solo l'Italia)
+  pts.filter(r => r.c !== 'VA' && r.c !== 'SM').slice(0, GX.zoom === 'w' && W < 500 ? 1 : 3).forEach((r, i) => { const [px, py] = GX_MAP.pts[r.c];
+    g += `<text x="${px + (rad(r) + 4) * u}" y="${py + fs * .35 * u}" style="font-size:${fs * u}px;stroke-width:${3 * u}px">${i ? `${gxPaese(r.c)} ${gxN(r.n)}` : `${gxPaese(r.c)} ${gxP1(100 * r.n / T)}`}</text>`; });
+  svg.setAttribute('viewBox', vb.join(' ')); svg.innerHTML = g;
+  svg.querySelectorAll('[data-gx-c]').forEach(el => { const r = byc[el.dataset.gxC]; if (!r) return;
+    el.onmousemove = e => gxTip(e, `<b>${gxPaese(r.c)}</b><br>${gxPl(r.n, 'persona', 'persone')} (${gxP1(100 * r.n / T)})${r.c !== 'IT' && r.it ? `<br>${r.it} col telefono in italiano` : ''}${r.tr || r.pay ? `<br>${gxPl(r.tr, 'prova', 'prove')} · ${gxPl(r.pay, 'pagante', 'paganti')}` : ''}`);
+    el.onmouseleave = gxTipOff; });
+}
+function gxSpark() {
+  const svg = document.getElementById('gx-sp'); if (!svg) return;
+  const W = svg.clientWidth, H = 96, pb = 18, pt = 16; if (!W) return;
+  const ms = gxMonths().filter(m => m.paesi != null), on = GX.mode === 'm' ? [GX.sel] : [GX.sel * 3, GX.sel * 3 + 1, GX.sel * 3 + 2], cw = W / Math.max(1, ms.length);
+  const v = ms.map(m => { const a = gxGeoAgg(m.paesi), o = a.rows.filter(r => r.c !== 'IT' && r.c !== '??').reduce((s, r) => s + r.n, 0); return { i: m.i, n: a.tot, o, p: a.tot ? 100 * o / a.tot : 0 }; });
+  const mx = Math.max(1, ...v.filter(q => q.n >= 30).map(q => q.p)); let g = '';
+  v.forEach((q, k) => { const few = q.n < 30, h = Math.min(H - pb - pt, (H - pb - pt) * q.p / mx), x = k * cw + cw * .2, bw = cw * .6, hi = on.includes(q.i);
+    if (h > 0) g += few ? `<rect x="${x + .75}" y="${H - pb - h + .75}" width="${bw - 1.5}" height="${Math.max(h - 1.5, 0)}" rx="3" fill="none" stroke="var(--rv-muted)" stroke-dasharray="3 2" stroke-width="1.5"/>`
+      : `<rect x="${x}" y="${H - pb - h}" width="${bw}" height="${h}" rx="3" fill="var(--gx-tr)" opacity="${hi ? 1 : .35}"/>`;
+    g += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle"${hi ? ' class="gx-v"' : ''}>${GX_MS[q.i].slice(0, cw < 26 ? 1 : 3)}</text>`;
+    if (few && q.o) g += `<text x="${x + bw / 2}" y="${H - pb - h - 4}" text-anchor="middle">${q.o} su ${q.n}</text>`;
+    else if ((hi && on.length === 1) || (q.p === mx && !few)) g += `<text class="gx-v" x="${Math.min(W - 14, Math.max(14, x + bw / 2))}" y="${H - pb - h - 4}" text-anchor="middle">${gxP1(q.p)}</text>`;
+    g += `<rect class="gx-hit" data-gx-m="${q.i}" x="${k * cw}" y="0" width="${cw}" height="${H}"/>`; });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = g;
+  svg.querySelectorAll('[data-gx-m]').forEach(h => { const q = v.find(z => z.i === +h.dataset.gxM);
+    h.onmousemove = e => gxTip(e, `<b>${GX_MN[q.i]}</b><br>${gxN(q.o)} su ${gxN(q.n)} fuori dall’Italia (${gxP1(q.p)})`); h.onmouseleave = gxTipOff; });
+}
+
 // Dopo ogni render: grafici, periodo scelto in vista nella fila e nella tabella.
 function attachGenerale() {
   if (!GX.bound) {
@@ -177,6 +282,8 @@ function attachGenerale() {
     GX.ro = new ResizeObserver(() => gxDraw());
     document.addEventListener('click', e => {
       if (state.page !== 'generale') return;
+      const z = e.target.closest('[data-gx-zoom]');
+      if (z) { GX.zoom = z.dataset.gxZoom; document.querySelectorAll('[data-gx-zoom]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gxZoom === GX.zoom)); gxDraw(); return; }
       const b = e.target.closest('[data-gx-mode],[data-gx-sel],[data-gx-retry]');
       if (!b) return;
       if ('gxRetry' in b.dataset) { fetchGenerale(); return; }
@@ -186,7 +293,7 @@ function attachGenerale() {
     });
   }
   if (state.page !== 'generale' || !GX.data) return;
-  ['gx-c1', 'gx-c2', 'gx-c3', 'gx-c4'].forEach(id => { const s = document.getElementById(id); if (s) GX.ro.observe(s); });
+  ['gx-c1', 'gx-c2', 'gx-c3', 'gx-c4', 'gx-map', 'gx-sp'].forEach(id => { const s = document.getElementById(id); if (s) GX.ro.observe(s); });
   gxDraw();
   const ch = document.querySelector('.gx-chips'), c = ch && ch.querySelector('[aria-pressed=true]');
   if (c) ch.scrollLeft = c.offsetLeft - ch.offsetLeft - (ch.clientWidth - c.offsetWidth) / 2;
