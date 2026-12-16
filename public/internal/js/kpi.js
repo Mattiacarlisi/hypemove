@@ -2303,6 +2303,7 @@ function autoRefreshTick() {
   if (state.page === 'goal') fetchGoalBoard();
   if (state.page === 'attivazione') fetchActivationSprint();
   if (state.page === 'sprint') fetchSprintPage();
+  if (state.page === 'generale') fetchGenerale(true);
 }
 
 function startAutoRefresh() {
@@ -2418,7 +2419,7 @@ document.addEventListener('click', e => {
 });
 
 const PAGE_LABELS = {
-  stats: 'Stats', goal: 'Goal', overview: 'Overview', funnel: 'Funnel', retention: 'Retention', metriche: 'Metriche', sprint: 'Sprint',
+  stats: 'Stats', goal: 'Goal', overview: 'Overview', generale: 'Generale', funnel: 'Funnel', retention: 'Retention', metriche: 'Metriche', sprint: 'Sprint',
   premium: 'Premium', 'ai-coach': 'AI Coach', behavior: 'Comportamento', 'meta-ads': 'Meta ADS', attivazione: 'Attivazione',
 };
 const NAV_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`;
@@ -2428,13 +2429,13 @@ function layout() {
   return `
     ${sidebar()}
     <div class="nav-backdrop" data-nav-close></div>
-    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' || state.page === 'sprint' || state.page === 'overview' ? ' main-stats' : ''}">
+    <div class="main${state.page === 'stats' || state.page === 'funnel' || state.page === 'ai-coach' || state.page === 'retention' || state.page === 'attivazione' || state.page === 'sprint' || state.page === 'overview' || state.page === 'generale' ? ' main-stats' : ''}">
       <div class="mtop">
         <button class="nav-toggle" data-nav-toggle aria-label="Apri il menu">${NAV_ICON}</button>
         <span class="logo-mark">Hype<span>move</span></span>
         <span class="mtop-page">${PAGE_LABELS[state.page] || ''}</span>
       </div>
-      ${state.page === 'overview' ? `<div class="st-page rv ov-page">${pageOverview()}</div>` : state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'sprint' ? pageSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
+      ${state.page === 'generale' ? pageGenerale() : state.page === 'overview' ? `<div class="st-page rv ov-page">${pageOverview()}</div>` : state.page === 'stats' ? pageStats() : state.page === 'attivazione' ? pageActivationSprint() : state.page === 'sprint' ? pageSprint() : state.page === 'ai-coach' ? pageAICoach() : state.page === 'retention' ? `<div class="st-page rv-page">${pageRetention()}</div>` : state.page === 'funnel'
         ? `<div class="st-page fn-page" id="fn-page">${pageFunnel()}${funnelParamsDrawer()}</div>`
         : `<div class="page-header" style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div class="page-head-l">
@@ -2562,6 +2563,7 @@ function headerActions() {
 
 // Icone del menu: path Lucide (viewBox 24, tratto currentColor), al posto delle emoji (Danilo, 09/11/2026).
 const NAV_ICONS = {
+  generale: '<path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-6"/>',
   stats: '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
   goal: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
   overview: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
@@ -2589,6 +2591,7 @@ function sidebar() {
       <nav class="nav">
         <div class="nav-section">KPI</div>
         ${nav('overview',    'Overview')}
+        ${nav('generale',    'Generale')}
         ${nav('sprint',      'Sprint')}
         ${nav('attivazione', 'Attivazione')}
         ${nav('stats',       'Stats')}
@@ -2636,6 +2639,7 @@ function page() {
     case 'retention':  return pageRetention();
     case 'metriche':   return pageMetriche();
     case 'sprint':      return pageSprint();
+    case 'generale':    return pageGenerale();
     case 'premium':     return pagePremium();
     case 'ab23':        return pageAb23();
     case 'primo-giorno': return pageFirstDayPath();
@@ -11436,6 +11440,7 @@ function attachEvents() {
       if (state.page === 'goal'       && !state.goalBoard     && !state.goalLoading)      fetchGoalBoard();
       if (state.page === 'retention'  && !state.retDSprints   && !state.retDLoading)      fetchRetentionDaily();
       if (state.page === 'sprint'     && !SPR.nums && !SPR.loading)                       fetchSprintPage();
+      if (state.page === 'generale'   && !GX.data && !GX.loading)                         fetchGenerale();
       if (state.page === 'premium'    && !state.premiumData   && !state.premiumLoading)   fetchPremium();
       if (state.page === 'premium'    && !state.creativesAudit && !state.creativesAuditLoading) fetchCreativesAudit();
       if (state.page === 'premium'    && !state.purchases      && !state.purchasesLoading)      fetchPaywallPurchases();
@@ -11484,6 +11489,7 @@ function attachEvents() {
   attachSprintActivation();
   attachActivationSprint();
   attachSprintPage();
+  attachGenerale();
   attachSgPickers();
   attachGoal();
   document.querySelectorAll('[data-growth-range]').forEach(el =>
@@ -13178,6 +13184,7 @@ function renderSetPasswordForm() {
   if (state.page === 'stats') fetchStats();
   if (state.page === 'goal') fetchGoalBoard();
   if (state.page === 'sprint') fetchSprintPage();
+  if (state.page === 'generale') fetchGenerale();
   fetchSprints();
   fetchFunnelDefinitions();
   fetchFunnelPhases();
