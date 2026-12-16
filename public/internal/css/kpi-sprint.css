@@ -80,3 +80,20 @@
 .sx-roads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:8px}
 .sx-roadt{font-size:13px;font-weight:900;padding:8px 0 4px}
 @media (max-width:760px){.sx-roads{grid-template-columns:minmax(0,1fr)}}
+/* Date di una variante: la riga del calendario apre il modulo dentro la scheda. */
+.sx-dt{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:10px}
+.sx-dt:hover .sx-ic{background:#262d45;color:#fff}
+.sx-pen{display:inline-flex;vertical-align:-2px;margin-left:6px;color:var(--rv-muted)}
+.sx-dt:hover .sx-pen{color:var(--text)}
+.sx-ed{display:flex;flex-direction:column;gap:6px;background:var(--rv-card2);border-radius:14px;padding:10px 12px}
+.sx-edl{font-size:12px;font-weight:700;color:var(--rv-muted)}
+.sx-edr{display:flex;gap:6px}
+.sx-ed input{min-width:0;background:var(--rv-card);border:1px solid var(--rv-line);color:var(--text);border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;color-scheme:dark}
+.sx-ed input[type=date]{flex:1.4}.sx-ed input[type=time]{flex:1}
+.sx-edh{font-size:11px;color:var(--rv-muted)}
+.sx-ede{font-size:12px;color:#ff6b6b}
+.sx-edb{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.sx-edc,.sx-eds{border:0;border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.sx-edc{background:none;color:var(--muted)}
+.sx-eds{background:#4361ee;color:#fff}
+.sx-eds:disabled{opacity:.6;cursor:default}

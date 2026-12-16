@@ -7,6 +7,7 @@ const SPR = {
   pages: {},           // { [numero]: sprint letto da kpi_sprint_page }
   units: {},           // { [id colonna]: variante normalizzata }
   sprint: null, added: [], open: null, feat: false, menu: null, grid: null, gridUi: null,
+  edit: null, editVals: null, editErr: null, saving: false,   // date di una variante in modifica (id colonna)
   loading: false, error: null,
   pcRaw: {},           // { [numero]: { [segmento]: sottopercorsi della variante da kpi_sprint_percorsi } }
   pcNodes: [], pcArrivo: new Set(), pcError: null,
@@ -39,7 +40,8 @@ const SPR_ICON = {
   change: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   chev: '<path d="m9 18 6-6-6-6"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
-  down: '<path d="m6 9 6 6 6-6"/>'
+  down: '<path d="m6 9 6 6 6-6"/>',
+  pen: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>'
 };
 const sprIc = (n, px = 16) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SPR_ICON[n]}</svg>`;
 const sprChev = open => `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="transform:rotate(${open ? 90 : 0}deg)" aria-hidden="true">${SPR_ICON.chev}</svg>`;
@@ -68,7 +70,7 @@ function sprAddSprint(sp) {
     SPR.units[many ? sp.number + v.segment : String(sp.number)] = {
       sprint: sp.number, variant: many ? v.segment : null,
       dal: sprWhen(v.starts_at), al: end > new Date() ? 'in corso' : sprUntil(end),
-      starts: v.starts_at, ends: v.ends_at,
+      starts: v.starts_at, ends: v.ends_at, seg: v.segment,
       branch: v.branch || null, ad: v.ad || '', change: v.change_note || '',
       n: k.n || 0, kpi: k, seen: v.seen || {}, camps: v.camps || [], pc: (SPR.pcRaw[sp.number] || {})[v.segment] || null
     };
@@ -148,8 +150,43 @@ function sprCard(id, i) {
   const x = SPR.units[id], b = x.branch;
   const added = i >= sprIdsOf(SPR.sprint).length;
   return `<div class="sx-var">${added ? `<button class="sx-rm" data-spr-rm="${id}" aria-label="Togli ${esc(sprSigla(id))} dal confronto">×</button>` : ''}<div class="sx-sig"><span class="sx-sq" style="background:${sprColor(i)}"></span>${esc(sprSigla(id))}</div>
-    ${sprItem('calendar', `${x.dal} → ${x.al}`)}${sprItem('branch', b ? esc(b.name) : '')}${sprItem('megaphone', esc(x.ad))}${sprItem('users', `<b>${x.n}</b>`)}
+    ${x.seg ? (SPR.edit === id ? sprDateEditor(id) : `<button class="sx-dt" data-spr-edit="${id}" title="Cambia le date">${sprItem('calendar', `${x.dal} → ${x.al}<span class="sx-pen">${sprIc('pen', 13)}</span>`)}</button>`) : sprItem('calendar', `${x.dal} → ${x.al}`)}${sprItem('branch', b ? esc(b.name) : '')}${sprItem('megaphone', esc(x.ad))}${sprItem('users', `<b>${x.n}</b>`)}
     ${x.change ? sprItem('change', esc(x.change)) : ''}</div>`;
+}
+// ── Date di una variante: giorno e ora; l'ora della fine vuota vale il giorno intero, come la mostra la scheda ──
+const sprPad = n => String(n).padStart(2, '0');
+const sprDay = d => `${d.getFullYear()}-${sprPad(d.getMonth() + 1)}-${sprPad(d.getDate())}`;
+const sprHm = d => `${sprPad(d.getHours())}:${sprPad(d.getMinutes())}`;
+function sprDateEditor(id) {
+  const x = SPR.units[id], s = new Date(x.starts), e = new Date(x.ends);
+  const midnight = !e.getHours() && !e.getMinutes();
+  const v = SPR.editVals || { sd: sprDay(s), st: sprHm(s),
+    ed: sprDay(midnight ? new Date(e.getFullYear(), e.getMonth(), e.getDate() - 1) : e), et: midnight ? '' : sprHm(e) };
+  const row = (lab, d, t, dv, tv) => `<label class="sx-edl">${lab}</label><div class="sx-edr"><input type="date" name="${d}" value="${dv}"><input type="time" name="${t}" value="${tv}"></div>`;
+  return `<div class="sx-ed">${row('Inizio', 'sd', 'st', v.sd, v.st)}${row('Fine', 'ed', 'et', v.ed, v.et)}
+    <div class="sx-edh">Ora della fine vuota = tutto il giorno</div>${SPR.editErr ? `<div class="sx-ede">${esc(SPR.editErr)}</div>` : ''}
+    <div class="sx-edb"><button class="sx-edc" data-spr-cancel>Annulla</button><button class="sx-eds" data-spr-save="${id}" ${SPR.saving ? 'disabled' : ''}>${SPR.saving ? 'Salvo…' : 'Salva'}</button></div></div>`;
+}
+async function sprSaveDates(id) {
+  const box = document.querySelector('.sx-ed'), x = SPR.units[id];
+  const v = {}; ['sd', 'st', 'ed', 'et'].forEach(k => { v[k] = box.querySelector(`[name=${k}]`).value; });
+  SPR.editVals = v; SPR.editErr = null;
+  if (!v.sd || !v.ed) { SPR.editErr = 'Servono il giorno di inizio e quello di fine'; render(); return; }
+  const start = new Date(`${v.sd}T${v.st || '00:00'}`);
+  const [y, m, d] = v.ed.split('-').map(Number);
+  const end = v.et ? new Date(`${v.ed}T${v.et}`) : new Date(y, m - 1, d + 1);
+  if (end <= start) { SPR.editErr = 'La fine deve venire dopo l’inizio'; render(); return; }
+  SPR.saving = true; render();
+  const { error } = await sb.rpc('sprint_variante_date', { p_number: x.sprint, p_segment: x.seg, p_starts_at: start.toISOString(), p_ends_at: end.toISOString() });
+  SPR.saving = false;
+  if (error) { console.error('sprint_variante_date', error); SPR.editErr = error.message || 'Salvataggio non riuscito'; render(); return; }
+  SPR.edit = null; SPR.editVals = null;
+  // Rilegge gli sprint in pagina: cambiano persone e numeri, e a volte anche la variante accanto.
+  const nums = [...new Set(sprCols().map(c => SPR.units[c].sprint))];
+  Object.keys(SPR.units).filter(k => nums.includes(SPR.units[k].sprint)).forEach(k => delete SPR.units[k]);
+  nums.forEach(n => delete SPR.pages[n]);
+  try { await sprLoad(nums); SPR.grid = await SprintGrid.load(sb); } catch (err) { console.error('kpi_sprint_page', err); SPR.error = err; }
+  render();
 }
 function sprRow() {
   const c = sprCols();
@@ -381,13 +418,19 @@ function attachSprintPage() {
   sprAnchorAdd();
   if (sprBound) return;
   sprBound = true;
-  document.addEventListener('keydown', e => { if (state.page === 'sprint' && e.key === 'Escape' && SPR.menu) { SPR.menu = null; render(); } });
+  document.addEventListener('keydown', e => {
+    if (state.page !== 'sprint' || e.key !== 'Escape') return;
+    if (SPR.menu) { SPR.menu = null; render(); } else if (SPR.edit && !SPR.saving) { SPR.edit = null; SPR.editVals = null; SPR.editErr = null; render(); }
+  });
   document.addEventListener('click', async e => {
     if (state.page !== 'sprint') return;
     const t = e.target.closest('button');
     if (e.target.closest('.rv-menu')) return;
     if (!t || !t.closest('.sx-page')) { if (SPR.menu) { SPR.menu = null; render(); } return; }
     const d = t.dataset;
+    if (d.sprSave) { if (!SPR.saving) sprSaveDates(d.sprSave); return; }
+    if ('sprCancel' in d) { SPR.edit = null; SPR.editVals = null; SPR.editErr = null; render(); return; }
+    if (d.sprEdit) { SPR.edit = d.sprEdit; SPR.editVals = null; SPR.editErr = null; SPR.menu = null; render(); return; }
     if (d.sprOpen) { SPR.menu = SPR.menu === d.sprOpen ? null : d.sprOpen; render(); return; }
     SPR.menu = null;
     if (d.sprRow) SPR.open = SPR.open === d.sprRow ? null : d.sprRow;
