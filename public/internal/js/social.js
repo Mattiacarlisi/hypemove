@@ -528,9 +528,9 @@ const VISTE = {
     if (S.vista === 'profilo') { vProfilo(main); return; }
     const vivo = collegato() && !scaduto(), acceso = vivo && S.conn.auto;
     main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: acceso ? 'Pubblicazione accesa' : 'Pubblicazione spenta' }), el('span', { textContent: !collegato() ? 'Instagram non è collegato' : scaduto() ? 'Il collegamento è scaduto' : acceso ? (S.conn.scade_il ? 'Il collegamento scade il ' + leggibile(giorno(S.conn.scade_il), { day: 'numeric', month: 'short' }) + ' alle ' + ora(S.conn.scade_il) : 'Escono da soli i post approvati') : 'Non esce niente' }))), vivo ? bottone(acceso ? 'Ferma tutto' : 'Accendi', acceso ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_auto', { p_acceso: !acceso }), acceso ? 'Fermata' : 'Accesa')) : bottone('Collega', 'pri', () => { S.piat = 'instagram'; S.ris = 'instagram'; vai('risultati'); })));
-    // Risposte ai commenti del Tribunale (edge social-risposte): spente di default, si accendono da qui.
+    // Risposte automatiche (edge social-risposte): chi commenta «app» riceve il link in privato. Si accendono da qui.
     const risp = vivo && S.conn.risposte;
-    main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: risp ? 'Risposte del Tribunale accese' : 'Risposte del Tribunale spente' }), el('span', { textContent: !vivo ? 'Serve Instagram collegato' : risp ? 'Chi commenta riceve la condanna entro un minuto' : 'Nessuno riceve la condanna' }))), vivo ? bottone(risp ? 'Spegni' : 'Accendi', risp ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_risposte', { p_acceso: !risp }), risp ? 'Spente' : 'Accese')) : null));
+    main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: risp ? 'Risposte «app» accese' : 'Risposte «app» spente' }), el('span', { textContent: !vivo ? 'Serve Instagram collegato' : risp ? 'Chi commenta «app» riceve il link in privato entro un minuto' : 'Chi commenta «app» non riceve niente' }))), vivo ? bottone(risp ? 'Spegni' : 'Accendi', risp ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_risposte', { p_acceso: !risp }), risp ? 'Spente' : 'Accese')) : null));
     // Da quando sono i dati di Instagram nel calendario, e il tasto per riprenderli subito (giro leggero, ~20 secondi).
     const agg = S.prof?.aggiornato;
     main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: 'Dati di Instagram' }), el('span', { textContent: agg ? 'Aggiornati ' + dataBreve(agg) + '. Si riprendono da soli ogni 30 minuti' : 'Non ancora presi' }))),
@@ -614,7 +614,7 @@ function vProfilo(main) {
 
 // ── risultati ──
 const TABS = {
-  instagram: { numeri: 'Numeri', link: 'Link in bio giorno per giorno', instagram: 'Collegamento con Instagram', messaggi: 'Messaggi del Tribunale', obiettivi: 'Obiettivi fino al 28 febbraio' },
+  instagram: { numeri: 'Numeri', link: 'Link in bio giorno per giorno', instagram: 'Collegamento con Instagram', messaggi: 'Risposte «app»', obiettivi: 'Obiettivi fino al 28 febbraio' },
   tiktok: { obiettivi: 'Obiettivi', link: 'Link in bio', tiktok: 'TikTok' },
 };
 
@@ -764,7 +764,7 @@ function tabellaContenuti(tutti) {
 // In fondo: le pagine che prima erano schede (collegamento, link giorno per giorno, Tribunale, obiettivi).
 function altro(main) {
   const C = S.conn, stato = !collegato() ? 'Da collegare' : scaduto() ? 'Scaduto' : C?.aggiornato_il ? 'Aggiornato ' + leggibile(giorno(C.aggiornato_il), { day: 'numeric', month: 'short' }) + ' alle ' + ora(C.aggiornato_il) : 'Collegato';
-  main.append(el('h2', { className: 'so-h2' }, 'Altro'), el('div', { className: 'ris-altro' }, [['link', 'Ultimi ' + S.giorni + ' giorni, dove toccano'], ['instagram', stato], ['messaggi', 'Dal commento all’app'], ['obiettivi', 'Il piano dal 30 novembre']].map(([k, sotto]) =>
+  main.append(el('h2', { className: 'so-h2' }, 'Altro'), el('div', { className: 'ris-altro' }, [['link', 'Ultimi ' + S.giorni + ' giorni, dove toccano'], ['instagram', stato], ['messaggi', 'Commento «app» → link in privato'], ['obiettivi', 'Il piano dal 30 novembre']].map(([k, sotto]) =>
     el('button', { type: 'button', on: { click: () => { S.ris = k; disegna(); window.scrollTo(0, 0); } } }, el('b', { textContent: TABS.instagram[k] }), el('span', { textContent: sotto }), el('i', { textContent: '›', aria: { hidden: 'true' } })))));
 }
 // TikTok: niente traguardi fissati. Primi avvii dal link in bio + i numeri letti da TikTok (social_tiktok_dati,
@@ -903,12 +903,14 @@ function vInstagram(main) {
   main.append(el('h2', { className: 'so-h2' }, 'Post per post'), el('div', { className: 'table-wrap' }, el('table', { className: 'so-tab' }, el('thead', {}, el('tr', {}, ['Post', 'Viste', 'Commenti', 'Condivisi', 'Salvati'].map((t) => el('th', { textContent: t })))), el('tbody', {}, I.media.map((m) => el('tr', {}, el('td', {}, el('a', { href: m.link && m.link.startsWith('https://') ? m.link : '#', target: '_blank', rel: 'noopener', textContent: (m.testo || 'Senza testo').slice(0, 46) }), el('small', { style: 'display:block;color:var(--muted)', textContent: m.quando ? leggibile(giorno(m.quando), { day: 'numeric', month: 'short', year: '2-digit' }) : '' })), ['views', 'comments', 'shares', 'saved'].map((k) => el('td', { textContent: num(m.numeri[k] ?? null) }))))))));
 }
 
+// Risposte automatiche: chi commenta «app» riceve in privato hypemove.app/link?s=instagram_dm (edge social-risposte).
 function vMessaggi(main) {
-  const m = S.ig?.messaggi, p = S.ig?.pena;
-  main.append(el('p', { className: 'so-avviso', textContent: 'Le risposte automatiche sono spente: servono il collegamento definitivo e la pagina delle pene.' }));
-  if (!m || !p) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
-  main.append(el('h2', { className: 'so-h2', style: 'margin-top:4px' }, 'Tribunale: dal commento all’app'), imbuto([['Commenti ricevuti', m.commenti], ['Risposte sotto al post', m.risposte], ['Messaggi privati mandati', m.privati], ['Apre la pagina della pena', p.aperta], ['Inizia i 30 secondi', p.iniziata], ['Finisce la pena', p.finita], ['Tocca «Scarica»', p.android]]));
-  main.append(el('ul', { className: 'so-righe', style: 'margin-top:16px' }, [['Denunce mandate a un’amica', p.denunce], ['Commenti saltati (salute, offese)', m.saltati], ['Messaggi non riusciti', m.errori]].map(([t, n]) => el('li', {}, el('span', { textContent: t }), el('b', { textContent: num(n) })))));
+  const m = S.ig?.messaggi, l = S.ig?.link_dm;
+  if (!m || !l) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
+  main.append(el('p', { className: m.acceso ? 'so-riga' : 'so-avviso', textContent: m.acceso ? 'Accese' + (m.dal ? ' dal ' + dataBreve(m.dal) : '') + ': chi commenta «app» riceve il link in privato entro un minuto.' : 'Spente: chi commenta «app» non riceve niente. Si accendono da Programma.' }));
+  main.append(el('h2', { className: 'so-h2', style: 'margin-top:4px' }, 'Dal commento «app» all’app'), imbuto([['Commenti con «app»', m.commenti], ['Messaggi privati partiti', m.privati], ['Aprono il link', l.aperta], ['Toccano Android', l.android], ['Toccano iPhone', l.iphone]]));
+  main.append(el('ul', { className: 'so-righe', style: 'margin-top:16px' }, [['Risposte sotto al commento', m.risposte], ['Messaggi non riusciti', m.errori]].map(([t, n]) => el('li', {}, el('span', { textContent: t }), el('b', { textContent: num(n) })))));
+  if (m.ultimo_errore) main.append(el('p', { className: 'so-avviso', style: 'margin-top:12px', textContent: 'Ultimo errore: ' + m.ultimo_errore }));
 }
 
 // «+ Aggiungi» nel programma: scegli fra i post senza data, prima gli approvati
