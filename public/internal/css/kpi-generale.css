@@ -1,6 +1,6 @@
 /* Pagina «Generale» (kpi-generale.js). Concept: app/_specs/design-flows/kpi-generale/concept-v1, approvato il 16/12/2026.
    Tema scuro della dashboard (.rv); colori dei grafici dalla versione scura del concept, verificati per daltonismo. */
-.gx-page{--gx-meta:#338ced;--gx-org:#00a888;--gx-alt:#3a3f4c;--gx-tr:#9887ef;--gx-pay:#e76624;--gx-in:#0aac23;--gx-up:#3ccf72;--gx-dn:#ff7a72;--gx-acc:#8da2ff;--gx-acc2:#262d45;
+.gx-page{--gx-meta:#338ced;--gx-igit:#e05aa8;--gx-igen:#f2b33d;--gx-org:#00a888;--gx-alt:#3a3f4c;--gx-tr:#9887ef;--gx-pay:#e76624;--gx-in:#0aac23;--gx-up:#3ccf72;--gx-dn:#ff7a72;--gx-acc:#8da2ff;--gx-acc2:#262d45;
   display:flex;flex-direction:column;color:#fff}
 .gx-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .gx-seg{margin-left:auto;display:inline-flex;background:var(--rv-card);border:1.5px solid var(--rv-line);border-radius:14px;padding:4px;gap:4px}

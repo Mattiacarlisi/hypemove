@@ -4,7 +4,9 @@
 const GX = { data: null, loading: false, error: null, mode: 'm', sel: null, ro: null, bound: false, zoom: innerWidth < 600 ? 'e' : 'w' };
 const GX_MN = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GX_MS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
-const GX_K = ['vis', 'ins', 'fo', 'org', 'meta', 'ios', 'tr', 'pay', 'dir', 'net', 'spend', 'subs'];
+// igit / igen = first open arrivati dal link della pagina Instagram italiana / inglese (bio e messaggio dopo «app»):
+// kpi_generale li prende con canale_arrivo(), che li tiene fuori dagli annunci Meta.
+const GX_K = ['vis', 'ins', 'fo', 'org', 'meta', 'igit', 'igen', 'ios', 'tr', 'pay', 'dir', 'net', 'spend', 'subs'];
 
 async function fetchGenerale(silent) {
   if (!silent) { GX.loading = true; GX.error = null; render(); }
@@ -98,7 +100,7 @@ function pageGenerale() {
     ${L ? '<p class="gx-note">Periodo in corso: i numeri assoluti salgono fino a fine periodo, le percentuali si confrontano già. Le prove di questi giorni pagano solo dopo 7 giorni.</p>' : ''}
     <div class="gx-sec"><h3 class="gx-h">Il ${GX.data.anno}, ${per}</h3><p class="gx-sub">Tocca una colonna per aprire quel periodo.</p>
     <div class="gx-grid">
-      <div class="gx-card"><h4>Da dove arrivano i first open</h4><div class="gx-leg"><span><i style="background:var(--gx-org)"></i>Organico (Play, senza annuncio)</span><span><i style="background:var(--gx-meta)"></i>Annuncio Meta</span><span><i style="background:var(--gx-alt)"></i>Non attribuito</span></div><svg class="gx-c" id="gx-c1" role="img" aria-label="First open per canale"></svg></div>
+      <div class="gx-card"><h4>Da dove arrivano i first open</h4><div class="gx-leg"><span><i style="background:var(--gx-org)"></i>Organico (Play, senza annuncio)</span><span><i style="background:var(--gx-meta)"></i>Annuncio Meta</span><span><i style="background:var(--gx-igit)"></i>Instagram italiano</span><span><i style="background:var(--gx-igen)"></i>Instagram inglese</span><span><i style="background:var(--gx-alt)"></i>Non attribuito</span></div><svg class="gx-c" id="gx-c1" role="img" aria-label="First open per canale"></svg></div>
       <div class="gx-card"><h4>Su 100 first open, quanti provano e quanti pagano</h4><div class="gx-leg"><span><i style="background:var(--gx-tr)"></i>Prove</span><span><i style="background:var(--gx-pay)"></i>Paganti</span></div><svg class="gx-c" id="gx-c2" role="img" aria-label="Prove e paganti ogni 100 first open"></svg></div>
       <div class="gx-card"><h4>Spesa Meta e incassi netti</h4><div class="gx-leg"><span><i style="background:var(--gx-meta)"></i>Spesa Meta</span><span><i style="background:var(--gx-in)"></i>Incassi netti Google</span></div><svg class="gx-c" id="gx-c3" role="img" aria-label="Spesa e incassi in euro"></svg></div>
       <div class="gx-card"><h4>Abbonati paganti a fine periodo</h4><div class="gx-leg"><span>Chi ha un periodo pagato in corso, mensile o annuale</span></div><svg class="gx-c" id="gx-c4" role="img" aria-label="Abbonati paganti"></svg></div>
@@ -117,7 +119,7 @@ function pageGenerale() {
 }
 function gxTable(ps) {
   const sel = GX.sel, rows = [['Imbuto'], ['Visite scheda Play', x => gxN(x.vis)], ['Installazioni dalla scheda', x => gxN(x.ins)], ['First open', x => gxN(x.fo)],
-    ['di cui organici', x => gxN(x.org), 1], ['di cui da annuncio Meta', x => gxN(x.meta), 1], ['di cui iPhone', x => gxN(x.ios), 1],
+    ['di cui organici', x => gxN(x.org), 1], ['di cui da annuncio Meta', x => gxN(x.meta), 1], ['di cui da Instagram italiano', x => gxN(x.igit), 1], ['di cui da Instagram inglese', x => gxN(x.igen), 1], ['di cui iPhone', x => gxN(x.ios), 1],
     ['Nuove prove', x => gxN(x.tr)], ['% sui first open', x => gxPs(gxRate(x).tr), 1], ['Nuovi paganti', x => gxN(x.pay)], ['% sui first open', x => gxPs(gxRate(x).pay), 1], ['di cui senza prova', x => gxN(x.dir), 1],
     ['Soldi'], ['Spesa Meta', x => gxEur(x.spend)], ['Incassi netti', x => gxEur(x.net)], ['Costo per first open', x => gxRate(x).cpf != null && x.spend ? gxEur(gxRate(x).cpf) : '—'],
     ['Costo per pagante', x => gxRate(x).cpp != null ? gxEur(gxRate(x).cpp) : '—'], ['Abbonati paganti a fine periodo', x => gxN(x.subs)]];
@@ -163,9 +165,9 @@ function gxChart(id, series, opt) {
 }
 function gxDraw() {
   if (state.page !== 'generale' || !GX.data) return;
-  const alt = p => p.fo == null ? null : p.fo - (p.org || 0) - (p.meta || 0);
-  gxChart('gx-c1', [{ c: 'var(--gx-org)', v: p => p.org }, { c: 'var(--gx-meta)', v: p => p.meta }, { c: 'var(--gx-alt)', v: alt }], { kind: 'stack', total: true, fmt: gxN,
-    tip: p => p.fo == null ? 'First open non misurati' : `${gxN(p.fo)} first open<br>Organico ${gxN(p.org)} · Meta ${gxN(p.meta)} · non attribuito ${gxN(alt(p))}${p.ios ? `<br>di cui iPhone ${gxN(p.ios)}` : ''}` });
+  const alt = p => p.fo == null ? null : p.fo - (p.org || 0) - (p.meta || 0) - (p.igit || 0) - (p.igen || 0);
+  gxChart('gx-c1', [{ c: 'var(--gx-org)', v: p => p.org }, { c: 'var(--gx-meta)', v: p => p.meta }, { c: 'var(--gx-igit)', v: p => p.igit }, { c: 'var(--gx-igen)', v: p => p.igen }, { c: 'var(--gx-alt)', v: alt }], { kind: 'stack', total: true, fmt: gxN,
+    tip: p => p.fo == null ? 'First open non misurati' : `${gxN(p.fo)} first open<br>Organico ${gxN(p.org)} · Meta ${gxN(p.meta)} · Instagram italiano ${gxN(p.igit)} · inglese ${gxN(p.igen)} · non attribuito ${gxN(alt(p))}${p.ios ? `<br>di cui iPhone ${gxN(p.ios)}` : ''}` });
   gxChart('gx-c2', [{ c: 'var(--gx-tr)', v: p => gxRate(p).tr }, { c: 'var(--gx-pay)', v: p => gxRate(p).pay }], { kind: 'line', fmt: v => v.toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%',
     tip: p => p.fo == null ? 'First open non misurati' : `Prove ${gxN(p.tr)} = ${gxPs(gxRate(p).tr)}<br>Paganti ${gxN(p.pay)} = ${gxPs(gxRate(p).pay)}<br>su ${gxN(p.fo)} first open` });
   gxChart('gx-c3', [{ c: 'var(--gx-meta)', v: p => p.spend }, { c: 'var(--gx-in)', v: p => p.net }], { kind: 'group', pl: 52, fmt: v => gxNf.format(Math.round(v)) + ' €',

@@ -31,7 +31,7 @@ const storia = (p) => p.formato === 'st';
 const SETTIMANA = 13;                 // post previsti a settimana (due al giorno, uno la domenica)
 const INIZIO = '2026-11-30';
 
-const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'numeri', piat: 'instagram', mese: null, risul: null, giorni: 30, link: { instagram: null, tiktok: null }, tt: null, ttd: null, ig: null, conn: null, prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
+const S = { page: 'oggi', tema: 'tutti', stato: 'decidere', ris: 'numeri', piat: 'instagram', mese: null, risul: null, giorni: 30, link: { instagram: null, instagram_en: null, tiktok: null }, pagIg: 'it', tt: null, ttd: null, ig: null, conn: null, conns: [], prof: null, recenti: new Map(), appena: null, vista: 'calendario', dopo: true, sett: null, apri: null, coda: [], posts: [], storie: [], rev: [], idee: [], ob: [], kpi: null, caricato: false };
 try { const p = localStorage.getItem('hm_social_page'); if (PAGINE.some(([k]) => k === p)) S.page = p; } catch (e) {}
 
 // ── piccoli attrezzi ──
@@ -130,7 +130,7 @@ function iconePiattaforme(p, vivo) {
 
 // ── dati ──
 async function carica() {
-  const [p, r, i, o, k, c, l, d, pf, lt, t, n, td] = await Promise.all([
+  const [p, r, i, o, k, c, l, d, pf, lt, t, n, td, le] = await Promise.all([
     sb.from('social_posts').select('*').order('ordine'),
     sb.from('social_revisioni').select('*').order('created_at'),
     sb.from('social_idee').select('*').order('id'),
@@ -144,11 +144,12 @@ async function carica() {
     sb.from('social_tiktok').select('*'),
     sb.rpc('social_risultati'),
     sb.rpc('social_tiktok_dati'),
+    sb.rpc('social_link', { p_giorni: S.giorni, p_piattaforma: 'instagram_en' }),
   ]);
   const err = [p, r, i, o].find((x) => x.error);
   if (err) throw err.error;
   // Le storie stanno in una lista a parte: così Post, Programma, Profilo e Oggi non le vedono mai come post del feed.
-  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, link: { instagram: l.error ? null : l.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, risul: n.error ? null : n.data, ttd: td.error ? null : td.data, caricato: true });
+  Object.assign(S, { posts: p.data.filter((x) => !storia(x)), storie: p.data.filter(storia), rev: r.data, idee: i.data, ob: o.data, kpi: k.error ? null : k.data, conn: c.error ? null : c.data?.[0] ?? null, conns: c.error ? [] : c.data ?? [], link: { instagram: l.error ? null : l.data, instagram_en: le.error ? null : le.data, tiktok: lt.error ? null : lt.data }, tt: t.error ? null : t.data?.[0] ?? null, ig: d.error ? null : d.data, prof: pf.error ? null : pf.data, risul: n.error ? null : n.data, ttd: td.error ? null : td.data, caricato: true });
 }
 // Ogni scrittura: prima il server, poi la pagina si ridisegna con quello che il server ha davvero.
 let occupato = false;
@@ -528,9 +529,12 @@ const VISTE = {
     if (S.vista === 'profilo') { vProfilo(main); return; }
     const vivo = collegato() && !scaduto(), acceso = vivo && S.conn.auto;
     main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: acceso ? 'Pubblicazione accesa' : 'Pubblicazione spenta' }), el('span', { textContent: !collegato() ? 'Instagram non è collegato' : scaduto() ? 'Il collegamento è scaduto' : acceso ? (S.conn.scade_il ? 'Il collegamento scade il ' + leggibile(giorno(S.conn.scade_il), { day: 'numeric', month: 'short' }) + ' alle ' + ora(S.conn.scade_il) : 'Escono da soli i post approvati') : 'Non esce niente' }))), vivo ? bottone(acceso ? 'Ferma tutto' : 'Accendi', acceso ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_auto', { p_acceso: !acceso }), acceso ? 'Fermata' : 'Accesa')) : bottone('Collega', 'pri', () => { S.piat = 'instagram'; S.ris = 'instagram'; vai('risultati'); })));
-    // Risposte automatiche (edge social-risposte): chi commenta «app» riceve il link in privato. Si accendono da qui.
-    const risp = vivo && S.conn.risposte;
-    main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: risp ? 'Risposte «app» accese' : 'Risposte «app» spente' }), el('span', { textContent: !vivo ? 'Serve Instagram collegato' : risp ? 'Chi commenta «app» riceve il link in privato entro un minuto' : 'Chi commenta «app» non riceve niente' }))), vivo ? bottone(risp ? 'Spegni' : 'Accendi', risp ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_risposte', { p_acceso: !risp }), risp ? 'Spente' : 'Accese')) : null));
+    // Risposte automatiche (edge social-risposte): chi commenta «app» riceve il link in privato, nella lingua della pagina.
+    // Un interruttore per pagina: riga 1 = @hypemove.app (italiano), riga 2 = @hypemove.coach (inglese).
+    for (const a of S.conns.filter((x) => x.ig_user_id)) {
+      const on = vivo && a.risposte, nome = a.lingua === 'en' ? 'pagina inglese' : 'pagina italiana';
+      main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: 'Risposte «app» ' + (on ? 'accese' : 'spente') + ' · ' + nome }), el('span', { textContent: !vivo ? 'Serve Instagram collegato' : on ? 'Chi commenta «app» su @' + a.username + ' riceve il link in privato entro un minuto' + (a.lingua === 'en' ? ', in inglese' : '') : 'Chi commenta «app» su @' + a.username + ' non riceve niente' }))), vivo ? bottone(on ? 'Spegni' : 'Accendi', on ? 'no' : 'pri', () => scrivi(() => sb.rpc('social_risposte', { p_acceso: !on, p_account: a.id }), on ? 'Spente' : 'Accese')) : null));
+    }
     // Da quando sono i dati di Instagram nel calendario, e il tasto per riprenderli subito (giro leggero, ~20 secondi).
     const agg = S.prof?.aggiornato;
     main.append(el('section', { className: 'so-voce', style: 'margin-bottom:14px' }, el('div', {}, el('div', {}, el('strong', { textContent: 'Dati di Instagram' }), el('span', { textContent: agg ? 'Aggiornati ' + dataBreve(agg) + '. Si riprendono da soli ogni 30 minuti' : 'Non ancora presi' }))),
@@ -831,11 +835,13 @@ function vObiettivi(main) {
 }
 
 function vLink(main) {
-  const L = S.link[S.piat], tt = S.piat === 'tiktok';
+  // Su Instagram si sceglie la pagina: italiana (@hypemove.app, /link) o inglese (@hypemove.coach, /en/link, sorgente ig_en).
+  const tt = S.piat === 'tiktok', en = !tt && S.pagIg === 'en', L = S.link[tt ? 'tiktok' : en ? 'instagram_en' : 'instagram'];
+  if (!tt) main.append(el('div', { className: 'so-fil', role: 'group', aria: { label: 'Pagina Instagram' } }, chip(!en, 'Pagina italiana', null, () => { S.pagIg = 'it'; disegna(); }), chip(en, 'Pagina inglese', null, () => { S.pagIg = 'en'; disegna(); })));
   main.append(el('div', { className: 'so-fil', role: 'group', aria: { label: 'Periodo' } }, [7, 30, 90].map((g) => chip(S.giorni === g, g + ' giorni', null, async () => {
     S.giorni = g;
-    const r = await Promise.all(['instagram', 'tiktok'].map((x) => sb.rpc('social_link', { p_giorni: g, p_piattaforma: x })));
-    if (r.some((x) => x.error)) toast('Non si carica. Riprova.', false); else S.link = { instagram: r[0].data, tiktok: r[1].data };
+    const r = await Promise.all(['instagram', 'instagram_en', 'tiktok'].map((x) => sb.rpc('social_link', { p_giorni: g, p_piattaforma: x })));
+    if (r.some((x) => x.error)) toast('Non si carica. Riprova.', false); else S.link = { instagram: r[0].data, instagram_en: r[1].data, tiktok: r[2].data };
     disegna();
   }))));
   if (!L) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
@@ -844,10 +850,10 @@ function vLink(main) {
   const conf = (a, b) => L.prima_intero ? 'prima ' + num(b) : null;
   main.append(el('div', { className: 'so-tre so-tile' }, [['Visite alla pagina', 'visite'], ['Tocchi su Android', 'android'], ['Primi avvii', 'avvii']].map(([t, k]) => el('span', {}, el('b', { className: 'so-num', textContent: num(L.ora[k]) }), t, conf(L.ora[k], L.prima[k]) ? el('small', { textContent: conf(L.ora[k], L.prima[k]) }) : null))));
   if (!L.prima_intero) main.append(el('p', { className: 'so-riga', style: 'margin:8px 0 0', textContent: 'Contiamo dal 10 ottobre, quindi manca il confronto col periodo prima.' }));
-  main.append(el('h2', { className: 'so-h2' }, 'Dalla bio all’app'), imbuto([[tt ? 'Apre hypemove.app/link?s=tiktok' : 'Apre hypemove.app/link', L.ora.visite], ['Tocca «Scarica per Android»', L.ora.android], ['Apre l’app la prima volta', L.ora.avvii]]));
+  main.append(el('h2', { className: 'so-h2' }, 'Dalla bio all’app'), imbuto([[tt ? 'Apre hypemove.app/link?s=tiktok' : en ? 'Apre hypemove.app/en/link' : 'Apre hypemove.app/link', L.ora.visite], [en ? 'Tocca «Get it on Android»' : 'Tocca «Scarica per Android»', L.ora.android], ['Apre l’app la prima volta', L.ora.avvii]]));
   main.append(el('p', { className: 'so-riga', style: 'margin-top:8px', textContent: 'Solo Android: su iPhone l’arrivo non si vede. Tolti i robot.' }));
   main.append(el('h2', { className: 'so-h2' }, 'Giorno per giorno'), barre(L.giorni, 'visite', 'Visite'), barre(L.giorni, 'android', 'Tocchi su Android'));
-  const N = { android: 'Scarica per Android', iphone: 'iPhone', sito: 'Sito', guide: 'Guide', coach: 'Coach' };
+  const N = { android: en ? 'Get it on Android' : 'Scarica per Android', iphone: 'iPhone', sito: 'Sito', guide: 'Guide', coach: 'Coach' };
   if (L.destinazioni.length) main.append(el('h2', { className: 'so-h2' }, 'Dove toccano'), el('ul', { className: 'so-righe' }, L.destinazioni.map((d) => el('li', {}, el('span', { textContent: N[d.link] || d.link }), el('b', { textContent: num(d.n) })))));
   main.append(el('details', { style: 'margin-top:20px' }, el('summary', { className: 'so-sum', textContent: 'Tabella' }), el('div', { className: 'table-wrap' }, el('table', { className: 'so-tab' }, el('thead', {}, el('tr', {}, ['Giorno', 'Visite', 'Android', 'Primi avvii'].map((t) => el('th', { textContent: t })))), el('tbody', {}, L.giorni.slice().reverse().filter((r) => r.visite || r.android || r.avvii).map((r) => el('tr', {}, el('td', { textContent: leggibile(r.g, { day: 'numeric', month: 'short' }) }), [r.visite, r.android, r.avvii].map((v) => el('td', { textContent: v })))))))));
 }
@@ -903,14 +909,20 @@ function vInstagram(main) {
   main.append(el('h2', { className: 'so-h2' }, 'Post per post'), el('div', { className: 'table-wrap' }, el('table', { className: 'so-tab' }, el('thead', {}, el('tr', {}, ['Post', 'Viste', 'Commenti', 'Condivisi', 'Salvati'].map((t) => el('th', { textContent: t })))), el('tbody', {}, I.media.map((m) => el('tr', {}, el('td', {}, el('a', { href: m.link && m.link.startsWith('https://') ? m.link : '#', target: '_blank', rel: 'noopener', textContent: (m.testo || 'Senza testo').slice(0, 46) }), el('small', { style: 'display:block;color:var(--muted)', textContent: m.quando ? leggibile(giorno(m.quando), { day: 'numeric', month: 'short', year: '2-digit' }) : '' })), ['views', 'comments', 'shares', 'saved'].map((k) => el('td', { textContent: num(m.numeri[k] ?? null) }))))))));
 }
 
-// Risposte automatiche: chi commenta «app» riceve in privato hypemove.app/link?s=instagram_dm (edge social-risposte).
+// Risposte automatiche, pagina per pagina: chi commenta «app» riceve in privato il link (edge social-risposte).
+// Pagina italiana: hypemove.app/link?s=instagram_dm; pagina inglese: hypemove.app/en/link?s=ig_en_dm (social_instagram_dati.risposte).
 function vMessaggi(main) {
-  const m = S.ig?.messaggi, l = S.ig?.link_dm;
-  if (!m || !l) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
-  main.append(el('p', { className: m.acceso ? 'so-riga' : 'so-avviso', textContent: m.acceso ? 'Accese' + (m.dal ? ' dal ' + dataBreve(m.dal) : '') + ': chi commenta «app» riceve il link in privato entro un minuto.' : 'Spente: chi commenta «app» non riceve niente. Si accendono da Programma.' }));
-  main.append(el('h2', { className: 'so-h2', style: 'margin-top:4px' }, 'Dal commento «app» all’app'), imbuto([['Commenti con «app»', m.commenti], ['Messaggi privati partiti', m.privati], ['Aprono il link', l.aperta], ['Toccano Android', l.android], ['Toccano iPhone', l.iphone]]));
-  main.append(el('ul', { className: 'so-righe', style: 'margin-top:16px' }, [['Risposte sotto al commento', m.risposte], ['Messaggi non riusciti', m.errori]].map(([t, n]) => el('li', {}, el('span', { textContent: t }), el('b', { textContent: num(n) })))));
-  if (m.ultimo_errore) main.append(el('p', { className: 'so-avviso', style: 'margin-top:12px', textContent: 'Ultimo errore: ' + m.ultimo_errore }));
+  const R = S.ig?.risposte;
+  if (!Array.isArray(R) || !R.length) { main.append(vuoto('I numeri non si caricano. Riapri la pagina.')); return; }
+  for (const m of R) {
+    const en = m.lingua === 'en';
+    main.append(el('h2', { className: 'so-h2', style: 'margin-top:4px' }, (en ? 'Pagina inglese' : 'Pagina italiana') + ' · @' + m.username));
+    main.append(el('p', { className: m.acceso ? 'so-riga' : 'so-avviso', textContent: m.acceso ? 'Accese' + (m.dal ? ' dal ' + dataBreve(m.dal) : '') + ': chi commenta «app» riceve ' + (en ? 'hypemove.app/en/link, in inglese,' : 'hypemove.app/link') + ' in privato entro un minuto.' : 'Spente: chi commenta «app» non riceve niente. Si accendono da Programma.' }));
+    main.append(imbuto([['Commenti con «app»', m.commenti], ['Messaggi privati partiti', m.privati], ['Aprono il link', m.aperta], ['Toccano Android', m.android], ['Aprono l’app la prima volta', m.avvii]]));
+    main.append(el('ul', { className: 'so-righe', style: 'margin-top:12px;margin-bottom:22px' }, [['Toccano iPhone', m.iphone], ['Risposte sotto al commento', m.risposte], ['Messaggi non riusciti', m.errori]].map(([t, n]) => el('li', {}, el('span', { textContent: t }), el('b', { textContent: num(n) })))));
+    if (m.ultimo_errore) main.append(el('p', { className: 'so-avviso', style: 'margin:-10px 0 22px', textContent: 'Ultimo errore: ' + m.ultimo_errore }));
+  }
+  main.append(el('p', { className: 'so-riga', textContent: '«Aprono l’app la prima volta» si vede solo su Android. Robot tolti.' }));
 }
 
 // «+ Aggiungi» nel programma: scegli fra i post senza data, prima gli approvati
