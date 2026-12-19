@@ -88,3 +88,25 @@ svg.gx-sp .gx-hit{fill:transparent}
 @media(max-width:420px){.gx-pie svg{width:124px;height:124px}}
 @media(max-width:900px){.gx-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.gx-flow .gx-step:first-child{grid-column:1/-1}.gx-arr{display:none}.gx-money{grid-template-columns:repeat(2,minmax(0,1fr))}.gx-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.gx-tip{transition:none}}
+/* Da Instagram all'abbonamento (concept «Funnel Instagram», approvato il 19/12/2026) */
+.gx-igbox{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.gx-igb{background:var(--rv-card);border:1.5px solid var(--rv-line);border-radius:18px;padding:14px 16px}
+.gx-igb .gx-big{font-size:clamp(24px,2.8vw,32px)}
+.gx-igb.gx-na{background:none;border-style:dashed}.gx-igb.gx-na .gx-big{color:var(--rv-muted)}
+.gx-igtop{margin-top:14px;background:var(--rv-card);border:1.5px solid var(--rv-line);box-shadow:0 4px 0 var(--rv-step);border-radius:20px;padding:16px 18px}
+.gx-igr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline}
+.gx-igr .gx-k{color:#fff;font-weight:800}
+.gx-igr .gx-n{font-size:clamp(22px,2.6vw,30px);font-weight:900;text-align:right}
+.gx-trk{grid-column:1/-1;height:12px;background:var(--rv-card2);border-radius:6px;display:flex;overflow:hidden;margin-top:6px}
+.gx-trk i{display:block;height:100%}
+.gx-igr .gx-r{grid-column:1/-1;min-height:0}
+.gx-igr.gx-off .gx-n{color:var(--rv-muted)}
+.gx-igr.gx-off .gx-trk{background:repeating-linear-gradient(45deg,var(--rv-card2) 0 6px,transparent 6px 12px)}
+.gx-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.gx-lost{color:var(--gx-dn);font-weight:800}
+.gx-igfork{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.gx-igfork .gx-card{padding-bottom:16px}
+.gx-igfork .gx-igr{padding:12px 0;border-top:1px solid var(--rv-line)}
+.gx-igfork h4+.gx-igr{border-top:0}
+.gx-igstop{margin-top:12px;background:var(--rv-card2);border-radius:14px;padding:12px 14px;font-size:14px;color:var(--rv-muted)}.gx-igstop b{color:#fff}
+@media(max-width:700px){.gx-igbox,.gx-igfork{grid-template-columns:minmax(0,1fr)}}

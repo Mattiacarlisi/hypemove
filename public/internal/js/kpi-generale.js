@@ -1,7 +1,7 @@
 // Pagina «Generale»: l'anno mese per mese o trimestre per trimestre, mese in corso compreso.
 // Concept approvato il 16/12/2026: app/_specs/design-flows/kpi-generale/concept-v1 (artifact «HypeMove generale»).
 // Dati: RPC kpi_generale (una riga per mese, con i paesi); i trimestri li somma la pagina. Cartina in js/kpi-mappa.js.
-const GX = { data: null, loading: false, error: null, mode: 'm', sel: null, ro: null, bound: false, zoom: innerWidth < 600 ? 'e' : 'w' };
+const GX = { data: null, loading: false, error: null, mode: 'm', sel: null, ro: null, bound: false, zoom: innerWidth < 600 ? 'e' : 'w', igv: 'tot' };
 const GX_MN = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 const GX_MS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 // igit / igen = first open arrivati dal link della pagina Instagram italiana / inglese (bio e messaggio dopo «app»):
@@ -24,7 +24,7 @@ function gxMonths() {
   const d = GX.data, today = gxDate(d.oggi), cm = today.getMonth() + 1;
   return d.mesi.map(r => {
     const i = r.m - 1, live = d.anno === today.getFullYear() && r.m === cm, dim = new Date(d.anno, r.m, 0).getDate();
-    const o = { i, name: GX_MN[i], short: GX_MS[i], live, days: live ? `${today.getDate()} giorni su ${dim}` : '', end: new Date(d.anno, r.m, 0), spendFin: r.spend_finance, paesi: r.paesi || null };
+    const o = { i, name: GX_MN[i], short: GX_MS[i], live, days: live ? `${today.getDate()} giorni su ${dim}` : '', end: new Date(d.anno, r.m, 0), spendFin: r.spend_finance, paesi: r.paesi || null, ig: r.ig || null };
     GX_K.forEach(k => { o[k] = r[k] == null ? null : Number(r[k]); });
     return o;
   });
@@ -37,6 +37,7 @@ function gxQuarters(ms) {
     GX_K.forEach(k => { o[k] = k === 'subs' ? a[a.length - 1].subs : a.every(x => x[k] == null) ? null : a.reduce((s, x) => s + (x[k] || 0), 0); });
     o.foFrom = a.findIndex(x => x.fo != null);
     o.paesi = a.every(x => x.paesi == null) ? null : [].concat(...a.map(x => x.paesi || []));
+    o.ig = gxIgSum(a.map(x => x.ig).filter(Boolean));
     out.push(o);
   }
   return out;
@@ -106,6 +107,7 @@ function pageGenerale() {
       <div class="gx-card"><h4>Abbonati paganti a fine periodo</h4><div class="gx-leg"><span>Chi ha un periodo pagato in corso, mensile o annuale</span></div><svg class="gx-c" id="gx-c4" role="img" aria-label="Abbonati paganti"></svg></div>
     </div></div>
     ${gxGeo(x)}
+    ${gxIg(x)}
     <div class="gx-sec"><h3 class="gx-h">Tutti i numeri</h3><div class="gx-scroll"><table class="gx-tab">${gxTable(ps)}</table></div>
     <details class="gx-src"><summary>Da dove vengono i numeri</summary><ul>
       <li><b>Visite e installazioni</b>: Play Console, scheda dello store (solo Android). Arrivano a blocchi: ultimo giorno importato ${GX.data.play_fino ? gxDay(GX.data.play_fino) : '—'}.</li>
@@ -116,6 +118,70 @@ function pageGenerale() {
       <li><b>Paese</b>: la regione impostata nel telefono (non il GPS); prima di novembre 2026 ricavata dalla lingua del telefono (es. «it-IT»). Prove e paganti per paese sono di chi è arrivato nel periodo, anche se ha pagato più tardi.</li>
       <li><b>Incassi netti</b>: ordini Google pagati nel periodo (primo, rinnovi, recuperi, meno i rimborsi), dopo la commissione.</li>
     </ul></details></div></div>`;
+}
+// ── Instagram: dal link all'abbonamento (concept «Funnel Instagram», approvato il 19/12/2026) ──
+// kpi_generale.mesi[].ig = { it, en }: aperture del link dalla bio e dal messaggio dopo «app», tocchi Google Play / iPhone / altri,
+// primi avvii col link (solo Android, dal Play referrer) e che cosa fanno poi, visualizzazioni e commenti «app».
+// ig_info = da quando si misura ogni pezzo, pagina per pagina. Il trimestre somma i mesi.
+const GX_IGF = ['bio', 'dm', 'android', 'iphone', 'altri', 'fo', 'onb', 'wk', 'prove', 'pag', 'views', 'reach', 'comm', 'msg', 'rif'];
+function gxIgSum(list) {
+  if (!list.length) return null;
+  const sum = arr => { const o = {}; GX_IGF.forEach(k => { o[k] = arr.every(z => z[k] == null) ? null : arr.reduce((s, z) => s + (Number(z[k]) || 0), 0); }); return o; };
+  const out = {}; ['it', 'en'].forEach(l => { out[l] = sum(list.map(g => g[l] || {})); });
+  return out;
+}
+function gxIg(x) {
+  const info = GX.data.ig_info || {}, v = GX.igv, ig = x.ig;
+  const has = l => info[l] && info[l].link && gxDate(info[l].link) <= x.end && ig && ig[l];
+  const segs = [['tot', 'Totale'], ['it', 'Italiano'], ['en', 'Inglese']].map(([id, l]) => `<button data-gx-igv="${id}" aria-pressed="${id === v}">${l}</button>`).join('');
+  const head = sub => `<div class="gx-sec"><div class="gx-ch"><h3 class="gx-h">Da Instagram all’abbonamento</h3><div class="gx-seg gx-seg-sm" role="group" aria-label="Pagina Instagram">${segs}</div></div><p class="gx-sub">${sub}</p>`;
+  const per = GX.mode === 'm' ? `a ${x.name.toLowerCase()}` : `nel ${x.name}`;
+  const ls = v === 'tot' ? ['it', 'en'].filter(has) : has(v) ? [v] : [];
+  if (!ls.length) {
+    const l = v === 'en' ? 'en' : 'it', dal = info[l] && info[l].link;
+    return head(`${v === 'en' ? 'La pagina inglese ha il link' : 'Il link in bio si misura'}${dal ? ` dal ${gxDay(dal)}` : ''}: ${per} non c’è niente da mostrare.`) + '</div>';
+  }
+  const d = {}; GX_IGF.forEach(k => { const a = ls.map(l => ig[l][k]); d[k] = a.every(z => z == null) ? null : a.reduce((s, z) => s + (Number(z) || 0), 0); });
+  const open = d.bio + d.dm, mn = x.name.toLowerCase();
+  const pc = (a, b) => b ? gxPs(100 * a / b) : '—';
+  const sub = `${gxN(open)} aperture del link, ${gxN(d.fo)} primi avvii, ${d.pag ? gxPl(d.pag, 'pagante', 'paganti') : d.prove ? gxPl(d.prove, 'prova', 'prove') : 'ancora nessuna prova'} · chi arriva da ${{ tot: 'tutte e due le pagine', it: '@hypemove.app', en: '@hypemove.coach' }[v]}, dal link in bio o dal messaggio dopo un commento «app»`;
+  // Su Instagram: solo dove la lettura esiste per le pagine scelte
+  const insL = ls.filter(l => info[l] && info[l].ins && gxDate(info[l].ins) <= x.end), only = v === 'tot' && insL.length === 1 ? (insL[0] === 'it' ? 'solo pagina italiana' : 'solo pagina inglese') : '';
+  const box = (k, n, r, na) => `<div class="gx-igb${na ? ' gx-na' : ''}"><div class="gx-k">${k}</div><div class="gx-big">${n}</div><div class="gx-r">${r}</div></div>`;
+  const insDal = l => info[l] && info[l].ins && gxDate(info[l].ins) > new Date(x.end.getFullYear(), x.end.getMonth(), 1) ? `dal ${gxDay(info[l].ins)}` : '';
+  const views = insL.length ? box('Visualizzazioni', gxN(d.views), only || insDal(insL[0]) || 'contenuti del periodo') : box('Visualizzazioni', '—', 'non lette per questa pagina', 1);
+  const reach = insL.length ? box('Persone raggiunte', gxN(d.reach), only || 'somma dei giorni') : box('Persone raggiunte', '—', 'non lette per questa pagina', 1);
+  const rspL = ls.filter(l => info[l] && info[l].risposte && gxDate(info[l].risposte) <= x.end);
+  const firstRsp = ls.map(l => info[l] && info[l].risposte).filter(Boolean).sort()[0];
+  const comm = rspL.length ? box('Commenti «app»', gxN(d.comm || 0), `${gxPl(d.msg || 0, 'messaggio partito', 'messaggi partiti')}, ${gxPl(d.rif || 0, 'rifiutato', 'rifiutati')}`)
+    : box('Commenti «app»', '—', firstRsp ? `risposte automatiche dal ${gxDay(firstRsp)}` : 'risposte automatiche spente', 1);
+  // imbuto: le barre sono in proporzione alle aperture del link
+  const w = a => open ? Math.max(a ? 1.5 : 0, 100 * a / open) : 0;
+  const row = (k, n, bars, r, off) => `<div class="gx-igr${off ? ' gx-off' : ''}"><div class="gx-k">${k}</div><div class="gx-n">${n == null ? '—' : gxN(n)}</div><div class="gx-trk">${bars.map(([c, a]) => `<i style="width:${w(a)}%;background:var(${c})"></i>`).join('')}</div><div class="gx-r">${r}</div></div>`;
+  const lost = (a, b) => b > a ? ` <span class="gx-lost">−${gxN(b - a)}</span>` : '';
+  const top = row('Pagina del link aperta', open, [['--gx-tr', d.bio], ['--gx-pay', d.dm]],
+    `<i class="gx-dot" style="background:var(--gx-tr)"></i>dalla bio <b>${gxN(d.bio)}</b> &nbsp; <i class="gx-dot" style="background:var(--gx-pay)"></i>dal messaggio <b>${gxN(d.dm)}</b>${d.altri ? ` · altri tasti (sito, coach, guide) ${gxN(d.altri)}` : ''}`);
+  const and = [
+    row('Tocco Google Play', d.android, [['--gx-acc', d.android]], `<b>${pc(d.android, open)}</b> delle aperture`),
+    row('Primo avvio', d.fo, [['--gx-acc', d.fo]], `<b>${pc(d.fo, d.android)}</b> dei tocchi${lost(d.fo, d.android)}`),
+    row('Onboarding finito', d.onb, [['--gx-acc', d.onb]], `<b>${pc(d.onb, d.fo)}</b> dei primi avvii${lost(d.onb, d.fo)}`),
+    row('Primo allenamento finito', d.wk, [['--gx-acc', d.wk]], `<b>${pc(d.wk, d.onb)}</b> di chi ha finito l’onboarding${lost(d.wk, d.onb)}`),
+    row('Prova iniziata', d.prove, [['--gx-acc', d.prove]], `<b>${pc(d.prove, d.fo)}</b> dei primi avvii`),
+    row('Primo pagamento', d.pag, [['--gx-acc', d.pag]], `<b>${pc(d.pag, d.prove)}</b> delle prove`)
+  ].join('');
+  const iph = [
+    row('Tocco iPhone', d.iphone, [['--gx-acc', d.iphone]], `<b>${pc(d.iphone, open)}</b> delle aperture · porta alla pagina TestFlight`),
+    row('Installa con TestFlight', null, [], 'non misurato', 1),
+    row('Primo avvio', null, [], 'TestFlight non passa da dove arrivi', 1)
+  ].join('');
+  return head(sub) + `
+    <div class="gx-igbox">${views}${reach}${comm}</div>
+    <div class="gx-igtop">${top}</div>
+    <div class="gx-igfork">
+      <div class="gx-card"><h4>Android</h4>${and}</div>
+      <div class="gx-card"><h4>iPhone</h4>${iph}<div class="gx-igstop">Qui il percorso si interrompe. <b>${gxN(x.ios)}</b> primi avvii iPhone in tutto ${GX.mode === 'm' ? mn : `il ${x.name}`}, da qualsiasi canale.</div></div>
+    </div>
+    <p class="gx-note">Le barre sono in proporzione alle aperture del link. Onboarding, allenamento, prova e pagamento: che cosa hanno fatto poi le persone arrivate ${per}, anche nei giorni dopo.</p></div>`;
 }
 function gxTable(ps) {
   const sel = GX.sel, rows = [['Imbuto'], ['Visite scheda Play', x => gxN(x.vis)], ['Installazioni dalla scheda', x => gxN(x.ins)], ['First open', x => gxN(x.fo)],
@@ -285,6 +351,8 @@ function attachGenerale() {
     document.addEventListener('click', e => {
       if (state.page !== 'generale') return;
       const z = e.target.closest('[data-gx-zoom]');
+      const iv = e.target.closest('[data-gx-igv]');
+      if (iv) { GX.igv = iv.dataset.gxIgv; gxTipOff(); render(); return; }
       if (z) { GX.zoom = z.dataset.gxZoom; document.querySelectorAll('[data-gx-zoom]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gxZoom === GX.zoom)); gxDraw(); return; }
       const b = e.target.closest('[data-gx-mode],[data-gx-sel],[data-gx-retry]');
       if (!b) return;
